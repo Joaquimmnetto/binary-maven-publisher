@@ -7,7 +7,7 @@ import java.nio.file.Paths
 class Main {
     static void main(String[] args) {
         if (args.length < 3) {
-            println "Usage: groovy Main.groovy <path-to-binary> <full-package-name> <package-version>"
+            println "Usage: groovy Main.groovy <path-to-binary> <full-package-name> <package-version> [local-maven-repo-path]"
             System.exit(1)
         }
 
@@ -21,6 +21,7 @@ class Main {
         String artifactName = parts[-1]
         String artifactGroup = parts[0..-1].join(".")
         String artifactVersion = args[2]
+        Path localRepoOverride = args.length >= 4 ? Path.of(args[3]) : null
 
         def project = new BinaryWrapperProject().with {
             it.name = artifactName
@@ -37,8 +38,8 @@ class Main {
         def jar = new JDK(projDir).buildJar(artifactName, artifactVersion)
         def pom = projDir.resolve("pom.xml")
 
-        println "-> Publishing ${jar} to MavenLocal (~/.m2)"
-        new Maven(pom, jar).publishLocal(artifactGroup, artifactName, artifactVersion)
+        println "-> Publishing ${jar} to MavenLocal (${localRepoOverride ?: '~/.m2'})"
+        new Maven(pom, jar, localRepoOverride).publishLocal(artifactGroup, artifactName, artifactVersion)
     }
 }
 

@@ -22,17 +22,17 @@ import org.eclipse.aether.util.repository.AuthenticationBuilder
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
-import java.util.stream.Stream
 
 class Maven {
 
-
     private final Path pomXml
     private final Path jar
+    private final Path localRepoOverride
 
-    Maven(Path pomXml, Path jar) {
+    Maven(Path pomXml, Path jar, Path localRepoOverride = null) {
         this.pomXml = pomXml
         this.jar = jar
+        this.localRepoOverride = localRepoOverride
     }
 
     Path requireFile(Path path) {
@@ -106,10 +106,14 @@ class Maven {
     }
 
     /**
-     * Follows Maven's own precedence: -Dmaven.repo.local, then the <localRepository>
-     * from ~/.m2/settings.xml, then the default cache location.
+     * Follows Maven's own precedence, with the constructor's localRepoOverride taking priority
+     * over all of it: -Dmaven.repo.local, then the <localRepository> from ~/.m2/settings.xml,
+     * then the default cache location.
      */
-    protected static Path localRepositoryPath() {
+    protected Path localRepositoryPath() {
+        if (localRepoOverride) {
+            return localRepoOverride
+        }
         def override = System.getProperty("maven.repo.local")
         if (override) {
             return Paths.get(override)

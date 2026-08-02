@@ -4,12 +4,18 @@
 package org.example
 
 import spock.lang.Specification
+import spock.lang.TempDir
+
+import java.nio.file.Path
 
 class AppTest extends Specification {
+    @TempDir
+    Path localRepo
+
     def "application has a greeting"() {
         expect:
         def args = [
-            "/usr/bin/java", "com.joaquimmnetto.test.bin.java", "1.17.0"
+            "/usr/bin/java", "com.joaquimmnetto.test.bin.java", "1.17.0", localRepo.toString()
         ] as String[]
         Main.main(args)
     }
