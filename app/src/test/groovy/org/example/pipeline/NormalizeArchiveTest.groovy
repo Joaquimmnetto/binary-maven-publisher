@@ -1,9 +1,10 @@
-package org.example.service
+package org.example.pipeline
 
 import org.apache.commons.compress.archivers.sevenz.SevenZArchiveEntry
 import org.apache.commons.compress.archivers.sevenz.SevenZOutputFile
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
+import org.example.domain.ResolvedPackageBinary
 import org.tukaani.xz.LZMA2Options
 import org.tukaani.xz.XZOutputStream
 import spock.lang.Specification
@@ -14,7 +15,7 @@ import java.nio.file.Path
 import java.util.zip.GZIPOutputStream
 import java.util.zip.ZipFile
 
-class ArchiveConversionServiceTest extends Specification {
+class NormalizeArchiveTest extends Specification {
 
     @TempDir
     Path tempDir
@@ -27,10 +28,10 @@ class ArchiveConversionServiceTest extends Specification {
         def wrongContent = Files.write(tempDir.resolve("fake.tar.gz"), "not actually gzip".bytes)
 
         expect:
-        ArchiveConversionService.isConvertibleArchive(realTarGz)
-        ArchiveConversionService.isConvertibleArchive(realTgz)
-        !ArchiveConversionService.isConvertibleArchive(wrongExtension)
-        !ArchiveConversionService.isConvertibleArchive(wrongContent)
+        NormalizeArchive.isConvertibleArchive(realTarGz)
+        NormalizeArchive.isConvertibleArchive(realTgz)
+        !NormalizeArchive.isConvertibleArchive(wrongExtension)
+        !NormalizeArchive.isConvertibleArchive(wrongContent)
     }
 
     def "recognizes xz content by its magic number alone, regardless of extension"() {
@@ -40,9 +41,9 @@ class ArchiveConversionServiceTest extends Specification {
         def wrongContent = Files.write(tempDir.resolve("fake.tar.xz"), "not actually xz".bytes)
 
         expect:
-        ArchiveConversionService.isConvertibleArchive(conventionallyNamed)
-        ArchiveConversionService.isConvertibleArchive(oddlyNamed)
-        !ArchiveConversionService.isConvertibleArchive(wrongContent)
+        NormalizeArchive.isConvertibleArchive(conventionallyNamed)
+        NormalizeArchive.isConvertibleArchive(oddlyNamed)
+        !NormalizeArchive.isConvertibleArchive(wrongContent)
     }
 
     def "recognizes 7z content by its magic number alone, regardless of extension"() {
@@ -52,15 +53,15 @@ class ArchiveConversionServiceTest extends Specification {
         def wrongContent = Files.write(tempDir.resolve("fake.7z"), "not actually 7z".bytes)
 
         expect:
-        ArchiveConversionService.isConvertibleArchive(conventionallyNamed)
-        ArchiveConversionService.isConvertibleArchive(oddlyNamed)
-        !ArchiveConversionService.isConvertibleArchive(wrongContent)
+        NormalizeArchive.isConvertibleArchive(conventionallyNamed)
+        NormalizeArchive.isConvertibleArchive(oddlyNamed)
+        !NormalizeArchive.isConvertibleArchive(wrongContent)
     }
 
     def "does not treat a plain file or a nonexistent path as a convertible archive"() {
         expect:
-        !ArchiveConversionService.isConvertibleArchive(Files.write(tempDir.resolve("plain.bin"), "just bytes".bytes))
-        !ArchiveConversionService.isConvertibleArchive(tempDir.resolve("does-not-exist.tar.gz"))
+        !NormalizeArchive.isConvertibleArchive(Files.write(tempDir.resolve("plain.bin"), "just bytes".bytes))
+        !NormalizeArchive.isConvertibleArchive(tempDir.resolve("does-not-exist.tar.gz"))
     }
 
     def "converts a tar.gz archive into a zip with the same file entries and content"() {
@@ -72,7 +73,7 @@ class ArchiveConversionServiceTest extends Specification {
         def destination = tempDir.resolve("converted.zip")
 
         when:
-        new ArchiveConversionService().convertToZip(source, destination)
+        new NormalizeArchive().convertToZip(source, destination)
 
         then:
         readZipEntries(destination) == [
@@ -89,7 +90,7 @@ class ArchiveConversionServiceTest extends Specification {
         def destination = tempDir.resolve("converted.zip")
 
         when:
-        new ArchiveConversionService().convertToZip(source, destination)
+        new NormalizeArchive().convertToZip(source, destination)
 
         then:
         readZipEntries(destination) == ["bin/tool": "xz-compressed binary"]
@@ -103,10 +104,41 @@ class ArchiveConversionServiceTest extends Specification {
         def destination = tempDir.resolve("converted.zip")
 
         when:
-        new ArchiveConversionService().convertToZip(source, destination)
+        new NormalizeArchive().convertToZip(source, destination)
 
         then:
         readZipEntries(destination) == ["bin/tool": "7z-compressed binary"]
+    }
+
+    def "normalize converts a convertible archive and points the result at a sibling .zip file"() {
+        given:
+        def source = createTarGz(tempDir.resolve("tool.tar.gz"), ["bin/tool": "binary content".bytes])
+        def resolved = new ResolvedPackageBinary(source, "com.example", "mytool", "1.0.0", "linux-x64")
+
+        when:
+        def normalized = new NormalizeArchive().normalize(resolved)
+
+        then:
+        normalized.binaryPath == tempDir.resolve("tool.tar.gz.zip")
+        Files.exists(normalized.binaryPath)
+        readZipEntries(normalized.binaryPath) == ["bin/tool": "binary content"]
+        normalized.group == "com.example"
+        normalized.artifactId == "mytool"
+        normalized.version == "1.0.0"
+        normalized.classifier == "linux-x64"
+    }
+
+    def "normalize passes through unchanged when the binary is not a convertible archive"() {
+        given:
+        def source = Files.write(tempDir.resolve("plain.bin"), "just bytes".bytes)
+        def resolved = new ResolvedPackageBinary(source, "com.example", "mytool", "1.0.0", "linux-x64")
+
+        when:
+        def normalized = new NormalizeArchive().normalize(resolved)
+
+        then:
+        normalized.is(resolved)
+        normalized.binaryPath == source
     }
 
     private static Path createTarGz(Path destination, Map<String, byte[]> entries) {

@@ -1,7 +1,8 @@
 package org.example.cli
 
 import org.example.logging.Logger
-import org.example.service.PackagesPublishingService
+import org.example.pipeline.PackagesPipeline
+import org.example.pipeline.ReadPackagesConfig
 
 import java.nio.file.Files
 import java.nio.file.Path
@@ -34,8 +35,10 @@ class Main {
         String localMavenArg = options["--local-maven"]
         Path localRepoOverride = localMavenArg ? Path.of(localMavenArg) : null
 
-        new PackagesPublishingService(Paths.get("testprojects"), Paths.get("downloads"), localRepoOverride)
-                .publishAll(yamlFile)
+        def config = new ReadPackagesConfig().read(yamlFile)
+        def pipeline = new PackagesPipeline(Paths.get("testprojects"), Paths.get("downloads"), localRepoOverride)
+
+        pipeline.publishAll(config)
     }
 
     private static Map<String, String> parseOptions(String[] args) {

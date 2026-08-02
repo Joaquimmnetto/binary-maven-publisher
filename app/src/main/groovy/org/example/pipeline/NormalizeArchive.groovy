@@ -1,10 +1,11 @@
-package org.example.service
+package org.example.pipeline
 
 import org.apache.commons.compress.archivers.sevenz.SevenZFile
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
+import org.example.domain.ResolvedPackageBinary
 import org.tukaani.xz.XZInputStream
 
 import java.nio.file.Files
@@ -14,11 +15,11 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /**
- * Converts a compressed archive (tar.gz, tar.xz, 7z) into a genuine zip file, so that
- * BinaryWrapperMain.java's zip-magic-number check — the only signal it uses to decide whether to
- * extract a bundled resource or install it as a plain executable — recognizes it. Directories and
- * plain (or already-zipped) files aren't archives in this sense and are handled by
- * {@link BinaryWrapperProject} itself.
+ * Normalizes a resolved variant's binary into a genuine zip if it's a compressed archive (tar.gz,
+ * tar.xz, 7z), so that BinaryWrapperMain.java's zip-magic-number check — the only signal it uses
+ * to decide whether to extract a bundled resource or install it as a plain executable — recognizes
+ * it. Anything else (a plain file, a directory, or an already-zipped file) passes through
+ * unchanged. Sits between fetch and scaffold in the packages pipeline.
  *
  * Detection is by real file-content signature (commons-compress's own {@code matches(byte[],
  * int)} detectors) for xz and 7z, since both have an unambiguous magic number regardless of
@@ -26,10 +27,20 @@ import java.util.zip.ZipOutputStream
  * compressed file as a tar archive — so a tar.gz/tgz match additionally requires the
  * conventional file extension.
  */
-class ArchiveConversionService {
+class NormalizeArchive {
 
     private static final List<String> TAR_GZ_EXTENSIONS = [".tar.gz", ".tgz"]
     private static final int SIGNATURE_SIZE = 12
+
+    /** Converts {@code resolved}'s binary in place if it's a convertible archive; passes it through otherwise. */
+    ResolvedPackageBinary normalize(ResolvedPackageBinary resolved) {
+        if (!isConvertibleArchive(resolved.binaryPath)) {
+            return resolved
+        }
+        Path destination = resolved.binaryPath.resolveSibling("${resolved.binaryPath.fileName}.zip")
+        convertToZip(resolved.binaryPath, destination)
+        resolved.withBinaryPath(destination)
+    }
 
     static boolean isConvertibleArchive(Path source) {
         isTarGz(source) || isXz(source) || isSevenZip(source)

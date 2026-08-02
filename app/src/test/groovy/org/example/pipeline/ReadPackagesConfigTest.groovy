@@ -1,4 +1,4 @@
-package org.example.service
+package org.example.pipeline
 
 import spock.lang.Specification
 import spock.lang.TempDir
@@ -6,7 +6,7 @@ import spock.lang.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
 
-class PackagesConfigServiceTest extends Specification {
+class ReadPackagesConfigTest extends Specification {
 
     @TempDir
     Path tempDir
@@ -27,7 +27,7 @@ packages:
 ''')
 
         when:
-        def config = new PackagesConfigService().read(yaml)
+        def config = new ReadPackagesConfig().read(yaml)
 
         then:
         config.packages.size() == 1
@@ -50,7 +50,7 @@ packages:
 ''')
 
         when:
-        def config = new PackagesConfigService().read(yaml)
+        def config = new ReadPackagesConfig().read(yaml)
 
         then:
         def ruby = config.packages[0]
@@ -72,7 +72,7 @@ packages:
 ''')
 
         when:
-        def config = new PackagesConfigService().read(yaml)
+        def config = new ReadPackagesConfig().read(yaml)
 
         then:
         def variant = config.packages[0].variants[0]
@@ -96,7 +96,7 @@ packages:
 ''')
 
         when:
-        def config = new PackagesConfigService().read(yaml)
+        def config = new ReadPackagesConfig().read(yaml)
 
         then:
         def uvm = config.packages[0]

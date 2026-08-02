@@ -1,4 +1,4 @@
-package org.example.service
+package org.example.pipeline
 
 import org.example.domain.PackageDefinition
 import org.example.domain.PackagesConfig
@@ -9,10 +9,10 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 /**
- * Reads the `packages:` section of a declarative config file (see sample_files.yaml)
- * into a {@link PackagesConfig}.
+ * Reads the `packages:` section of a declarative config file (see sample_files.yaml) into a
+ * {@link PackagesConfig}. The first stage of the packages pipeline.
  */
-class PackagesConfigService {
+class ReadPackagesConfig {
 
     PackagesConfig read(Path yamlFile) {
         Map root = Files.newInputStream(yamlFile).withCloseable { new Yaml().load(it) } as Map

@@ -1,6 +1,9 @@
 package org.example.consumer
 
-import org.example.service.PackagingService
+import org.example.domain.ResolvedPackageBinary
+import org.example.pipeline.CompileAndJarProject
+import org.example.pipeline.PublishArtifact
+import org.example.pipeline.ScaffoldWrapperProject
 import spock.lang.Shared
 import spock.lang.Specification
 
@@ -52,12 +55,18 @@ class MavenConsumerTest extends Specification {
         def stagingDir = Files.createTempDirectory("maven-consumer-staging")
         def binaryDir = Files.createTempDirectory("maven-consumer-binary")
         def binary = Files.write(binaryDir.resolve("greeter"), "greeter binary".bytes)
-        def packagingService = new PackagingService(stagingDir, publishRepo)
 
-        packagingService.packageAndPublish(binary, GROUP, ARTIFACT_ID, VERSION, EXPLICIT_CLASSIFIER)
+        packageAndPublish(stagingDir, publishRepo, binary, EXPLICIT_CLASSIFIER)
 
         autoDetectedClassifier = detectOsMavenPluginClassifier()
-        packagingService.packageAndPublish(binary, GROUP, ARTIFACT_ID, VERSION, autoDetectedClassifier)
+        packageAndPublish(stagingDir, publishRepo, binary, autoDetectedClassifier)
+    }
+
+    private static void packageAndPublish(Path stagingDir, Path publishRepo, Path binary, String classifier) {
+        def resolved = new ResolvedPackageBinary(binary, GROUP, ARTIFACT_ID, VERSION, classifier)
+        def project = new ScaffoldWrapperProject(stagingDir).scaffold(resolved)
+        def jar = new CompileAndJarProject().compile(project)
+        new PublishArtifact(publishRepo).publishLocal(jar)
     }
 
     def cleanupSpec() {

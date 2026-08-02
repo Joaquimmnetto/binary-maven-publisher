@@ -26,8 +26,8 @@ Single-module Gradle project (`app`), source written in Groovy targeting the Jav
 ⚠️ Running `Main` without `--local-maven` installs every built jar+pom into the **real local Maven
 repository (`~/.m2/repository`)** on whatever machine runs it, and generates project/download
 directories under `testprojects/` and `downloads/` (both gitignored). Pass `--local-maven <path>` to
-install into a sandboxed local repo instead — it flows through to `MavenPublishingService`'s
-constructor (`localRepoOverride`), which takes priority over `-Dmaven.repo.local`, `~/.m2/settings.xml`, the
+install into a sandboxed local repo instead — it flows through to `PublishArtifact`'s constructor
+(`localRepoOverride`), which takes priority over `-Dmaven.repo.local`, `~/.m2/settings.xml`, the
 `~/.m2/repository` default, and (if the config ever grows one) any local-repo setting in the YAML
 itself — nothing else in the resolution chain is allowed to override an explicit `--local-maven`.
 `AppTest` uses Spock's `@TempDir` for this so it never touches the real `~/.m2`; it also spins up a
@@ -39,103 +39,150 @@ Source is split into four packages under `org.example`, mirrored by the test tre
 
 - **`cli`** — argument parsing and delegation only (`Main.groovy`). Nothing else should live here.
 - **`domain`** — plain data objects (no I/O, no logging): `PackagesConfig`, `PackageDefinition`,
-  `VariantBinary`, `ResolvedPackageBinary`.
+  `VariantBinary`, `ResolvedPackageBinary`, `WorkItem`, `ScaffoldedProject`, `BuiltJar`. Each one is the
+  output shape of exactly one pipeline stage (see below) and the input shape of the next — a small
+  amount of *pure* derivation logic that only needs a domain object's own fields lives on the object
+  itself rather than in the stage that would otherwise recompute it (e.g.
+  `ResolvedPackageBinary.stagingName()`, `ResolvedPackageBinary.withBinaryPath(...)`,
+  `VariantBinary.classifier()`), but nothing here touches the filesystem or network.
 - **`logging`** — `Logger` (see below), the one piece of cross-cutting infrastructure everything else
   is allowed to call directly rather than receive via constructor injection.
-- **`service`** — everything that does actual work: `PackagingService`, `BinaryWrapperProject`,
-  `JarBuildService`, `MavenPublishingService`, `PackagesConfigService`, `PackageResolutionService`,
-  `BinaryDownloadService`, `PackagesPublishingService`, plus `WrapperClassName.java` (a reference file,
-  see below). Class names describe an action/role (`...Service`, or a verb-ish noun like
-  `BinaryWrapperProject`), not a thing being modeled — contrast with `domain`. Methods are named for
-  what they do (`read`, `resolve`, `download`, `buildJar`, `publish`, `packageAndPublish`, `publishAll`)
-  rather than a generic `execute()`. Anything that varies per call is a method parameter, not
-  constructor state — e.g. `JarBuildService.buildJar(projectRoot, artifactId, version)` takes
-  `projectRoot` as an argument rather than being constructed with it, since a single instance builds
-  many projects over its lifetime. Constructor parameters are for config/collaborators that stay fixed
-  across calls (e.g. `MavenPublishingService(localRepoOverride)`). Services collaborate with each other
-  via constructor injection (e.g. `PackagingService` takes a `JarBuildService` and constructs its own
-  `MavenPublishingService(localRepoOverride)`; `PackageResolutionService` takes a
-  `BinaryDownloadService`; `PackagesPublishingService` takes both a `PackagesConfigService` and a
-  `PackageResolutionService`), which is also how tests substitute fakes without touching the network.
+- **`pipeline`** — everything that does actual work, structured as a fixed sequence of named stages
+  rather than a generic `Command`/`Stage<I,O>` interface (deliberately rejected — see below) or a
+  scattered set of independently-callable services: `ReadPackagesConfig`, `ExpandPackageVariants`,
+  `FetchVariantBinary`, `NormalizeArchive`, `ScaffoldWrapperProject`, `CompileAndJarProject`,
+  `PublishArtifact`, orchestrated by `PackagesPipeline`; plus `BinaryDownloadService` (a plain
+  collaborator `FetchVariantBinary` calls, not a stage in its own right) and `WrapperClassName.java.txt`
+  (an inert reference file, see below). Each stage class has one method named for what it does (`read`,
+  `expand`, `fetch`, `normalize`, `scaffold`, `compile`, `publish`/`publishLocal`) taking the previous
+  stage's output domain object and returning the next one — never a generic `execute()`. Constructor
+  parameters are for collaborators/config that stay fixed across calls (e.g.
+  `PublishArtifact(localRepoOverride)`, `FetchVariantBinary(downloadDir, downloadService)`); anything
+  that varies per call, like the domain object being transformed, is a method parameter instead.
   One Groovy gotcha to know about: a constructor parameter's default value expression must not
   reference another parameter that is *itself* defaulted (Groovy generates one overload per dropped
   trailing default, and the shorter overloads don't have that other parameter in scope) — build such
-  values in the constructor body instead, as `PackagingService` and `PackagesPublishingService` both do
-  for their `MavenPublishingService`/`PackagingService` collaborators.
+  values in the constructor body instead, as `PackagesPipeline` does for its `fetchStage`/
+  `scaffoldStage`/`publishStage` collaborators, each of whose real default depends on another
+  (itself-defaulted) constructor parameter.
+
+  This project went through an explicit domain/service architecture before landing here, and the move
+  was deliberate: with an ETL-shaped tool like this one there just isn't much real *domain* to model —
+  most of the interesting logic is "do this I/O step, then that one," which a flat service layer
+  described as a loose bag of independently-callable classes, each with its own idea of what its
+  neighbors' inputs/outputs looked like. Naming the stages and chaining them explicitly (`fetch` →
+  `normalize` → `scaffold` → `compile` → `publishLocal`, each stage's output being the next one's input
+  as a real domain type) makes the sequence itself the documentation, and made an entire stage
+  (`normalize`, see below) visible that used to be buried as a side-effect inside a bigger method.
 
 `Main.groovy` is CLI glue only: a small hand-rolled parser (`parseOptions`) turns `args` into a
 `--flag -> value` map. `--yaml` and `--local-maven` take a following value; `--silent` and
 `--timestamp` are boolean (presence alone sets them, no value consumed) and feed straight into
 `Logger.configureSilent(...)`/`Logger.configureTimestamps(...)` before anything else runs. Any other
-flag, or a value-flag missing its value, exits with an error. `Main` then calls `new
-PackagesPublishingService(stagingDir, downloadDir, localRepoOverride).publishAll(yamlFile)` — see the
-next section for what that does. `Main` hardcodes `stagingDir` to `testprojects/` and `downloadDir` to
-`downloads/`.
+flag, or a value-flag missing its value, exits with an error. `Main` then reads the config itself —
+`new ReadPackagesConfig().read(yamlFile)` — and hands the resulting `PackagesConfig` to `new
+PackagesPipeline(stagingDir, downloadDir, localRepoOverride).publishAll(config)` — see below for what
+that does. `Main` hardcodes `stagingDir` to `testprojects/` and `downloadDir` to `downloads/`.
 
 Keep `Main` limited to argument parsing/validation and delegation — put orchestration logic in
-`PackagesPublishingService`/`PackagingService` (or a new service alongside them) instead of growing
-`Main.main` back out. There used to also be a binary-file CLI mode (`<path-to-binary>
-<full.package.name> <package-version>`, no YAML involved) calling `PackagingService` directly from
-`Main`; it was removed in favor of `--yaml` as the only entry point, but `PackagingService` itself
-remains (used internally by `PackagesPublishingService`, and still covered by its own
-`PackagingServiceTest`).
+`PackagesPipeline` (or a new stage/orchestrator alongside it) instead of growing `Main.main` back out.
 
-`PackagingService.packageAndPublish()` runs the three pipeline stages, one class each, in sequence:
+### The pipeline, stage by stage
 
-1. **`BinaryWrapperProject`** — given a group/name/artifactId/version and a map of resource name →
-   source path, scaffolds a Maven-layout project on disk (`src/main/resources`, `src/main/java`,
-   `pom.xml`). `name` and `artifactId` are deliberately separate fields: `name` is the
-   filesystem-unique staging identity (directory name, resource key, generated wrapper class name —
-   `PackagingService` passes its `stagingName` here); `artifactId` is the *real* Maven artifactId the
-   pom declares. Getting this wrong (declaring `name` as the pom's artifactId) is a real bug this
-   project shipped and fixed: Maven's own resolver doesn't check that a pom's self-described
-   artifactId matches the coordinate it was installed under (Aether installs by the explicit
-   `DefaultArtifact` coordinates you give it, not by parsing the pom), but Gradle's module metadata
-   validation does, and fails resolution with "bad module name" if they mismatch — caught by
-   `GradleConsumerTest`, see below.
-   - Each bundled resource is zipped if it's a directory (`createZip`); if it's a file matching a
-     `tar.gz`/`tgz`/`tar.xz`/`txz`/`7z` extension it's extracted and re-packed as a real zip via
-     `ArchiveConversionService` (see below); anything else is copied as-is. Placed under
-     `src/main/resources` either way.
+`PackagesPipeline` doesn't read the YAML itself — `Main` (or a test) reads it via
+`ReadPackagesConfig.read(Path)` first and passes the resulting `PackagesConfig` in, so the pipeline's
+own entry point, `publishAll(PackagesConfig)`, only has to expand it into `WorkItem`s and run each one
+through `publishOne`: fetch → normalize → scaffold → compile → publishLocal, stopping early (skipping
+just that item) if `fetch` returns `null`.
+
+1. **`ReadPackagesConfig.read(Path) -> PackagesConfig`** — reads only the `packages:` map of the YAML
+   file (via SnakeYAML). Other top-level sections (`publish_repositories`, `github`) aren't modeled yet.
+   A variant declares its binary source as either `url:` (`VariantBinary.isDownloadable()`) or `path:`
+   (`VariantBinary.isLocal()`) — mutually intended alternatives; if a variant has neither (e.g. the
+   `uvm` entries, which only declare a `github_release` asset path) it parses to a value that's neither,
+   rather than failing — there's no version-from-GitHub or GitHub-asset-download support yet. A package
+   with no `versions` list parses to an empty list rather than failing, for the same reason.
+
+2. **`ExpandPackageVariants.expand(PackagesConfig) -> List<WorkItem>`** — the pure half of what used to
+   be one `PackageResolutionService`: walks every package → version → variant combination and produces
+   one `WorkItem` (group, artifactId, version, `VariantBinary`) per combination that has *some* usable
+   source declared. Skips (logged, via `Logger.withTag("group:artifactId")`) packages with no explicit
+   versions, and variants with neither a `url` nor a `path`. Deliberately does **not** check whether a
+   `path:` variant's file actually exists — that's an I/O concern, and belongs to the next stage — so a
+   `WorkItem` for a since-deleted local file is still produced here and only fails (skipped, logged)
+   once `FetchVariantBinary` actually looks for it.
+
+3. **`FetchVariantBinary.fetch(WorkItem) -> ResolvedPackageBinary`** (nullable) — the I/O half of the
+   old `PackageResolutionService`, merged with what used to be a separately-orchestrated
+   `BinaryDownloadService` call. For a `path:` variant it substitutes placeholders and uses the file
+   directly if it exists on disk (returns `null`, logged, if it doesn't); for a `url:` variant it
+   downloads via `BinaryDownloadService` (`java.net.http.HttpClient`) into a destination scoped by
+   artifactId/version/classifier. Produces a `ResolvedPackageBinary` (binaryPath, group, artifactId,
+   version, classifier) — every variant of the same package shares one `artifactId`; what distinguishes
+   them is `VariantBinary.classifier()` (`<os>-<arch>[-<release>]`), carried straight into
+   `ResolvedPackageBinary.classifier` and, eventually, into `PublishArtifact`'s real Maven
+   `DefaultArtifact` classifier (see below) — the real Maven multi-classifier layout, not fabricated
+   per-variant artifactIds.
+
+4. **`NormalizeArchive.normalize(ResolvedPackageBinary) -> ResolvedPackageBinary`** — promoted from a
+   side-effect buried inside project scaffolding to its own explicit stage between fetch and scaffold.
+   See "Archive conversion" below for the detection/conversion details; the stage method itself just
+   computes a sibling `<name>.zip` destination, converts into it if `NormalizeArchive.isConvertibleArchive`
+   says so, and returns `resolved.withBinaryPath(destination)` — or `resolved` unchanged otherwise.
+
+5. **`ScaffoldWrapperProject.scaffold(ResolvedPackageBinary) -> ScaffoldedProject`** — reshaped from the
+   old `BinaryWrapperProject`, which took a `Map<String, Path>` of named resources even though every
+   real call site only ever bundled exactly one; now takes the single resolved binary directly. Given a
+   `ResolvedPackageBinary`, scaffolds a Maven-layout project on disk (`src/main/resources`,
+   `src/main/java`, `pom.xml`) under `resolved.stagingName()` — the internal, filesystem-unique
+   `<artifactId>-<classifier>` identity that keeps two variants of the same artifactId from sharing a
+   build directory; it never reaches Maven. The pom, by contrast, declares the *real* `artifactId`.
+   Getting this backwards (declaring the staging name as the pom's artifactId) is a real bug this
+   project shipped and fixed: Maven's own resolver doesn't check that a pom's self-described artifactId
+   matches the coordinate it was installed under (Aether installs by the explicit `DefaultArtifact`
+   coordinates you give it, not by parsing the pom), but Gradle's module metadata validation does, and
+   fails resolution with "bad module name" if they mismatch — caught by `GradleConsumerTest`, see below.
+   - The bundled resource is zipped if it's a directory (`createZip`); a plain file is copied as-is —
+     archive-to-zip conversion no longer happens here, since `NormalizeArchive` already ran first.
    - `pom.xml` is generated with the Maven Model API (`MavenXpp3Writer`), declaring the resources
      directory as an unfiltered build resource.
    - A wrapper entrypoint class is generated from the `BinaryWrapperMain.java` template resource
      (`app/src/main/resources/BinaryWrapperMain.java`) by substituting `%%%CLASS_NAME%%%`,
      `%%%PACKAGE_GROUP%%%`, `%%%PACKAGE_NAME%%%`, `%%%PACKAGE_VERSION%%%`, and
      `%%%PACKAGED_RESOURCES_STRARRAY%%%` placeholders. The generated class name is
-     `<CapitalizedArtifactName>WrapperMain`.
-   - `WrapperClassName.java` (`app/src/main/groovy/org/example/service/WrapperClassName.java`) is a
-     hand-written, concrete example of what that template expands to — keep it in sync with
-     `BinaryWrapperMain.java` if the template's logic changes (zip-slip guard, zip-magic-number
-     detection, etc.).
+     `<CapitalizedStagingName>WrapperMain`.
+   - `WrapperClassName.java.txt` (`app/src/main/groovy/org/example/pipeline/WrapperClassName.java.txt`)
+     is a hand-written, concrete example of what that template expands to — kept as a `.txt` so neither
+     `compileJava` nor `compileGroovy` picks it up (it's non-functional reference documentation, not
+     part of the build); keep it in sync with `BinaryWrapperMain.java` if the template's logic changes
+     (zip-slip guard, zip-magic-number detection, etc.).
 
-2. **`JarBuildService`** — compiles and jars the project `BinaryWrapperProject` just scaffolded, using
-   only `javax.tools.ToolProvider.systemJavaCompiler` and `java.util.jar`, so the tool never depends on
-   a Maven installation being present. Output path (`target/<stagingName>-<version>.jar`, where
-   `stagingName` is `PackagingService`'s internal `<artifactId>-<classifier>` staging key — see below,
-   not the real Maven artifactId) and layout conventions mirror what `mvn package` would produce, since
-   `MavenPublishingService` publishes it next. Jar entries get a fixed timestamp so rebuilds of
+6. **`CompileAndJarProject.compile(ScaffoldedProject) -> BuiltJar`** — compiles and jars the project
+   `ScaffoldWrapperProject` just scaffolded, using only `javax.tools.ToolProvider.systemJavaCompiler`
+   and `java.util.jar`, so the tool never depends on a Maven installation being present. Output path
+   (`target/<stagingName>-<version>.jar`) and layout conventions mirror what `mvn package` would
+   produce, since `PublishArtifact` publishes it next. Jar entries get a fixed timestamp so rebuilds of
    identical input are byte-reproducible.
 
-3. **`MavenPublishingService`** — publishes the jar+pom using the Maven Resolver (Aether) libraries
-   directly (no Maven installation required), with the variant's classifier as a real
-   `DefaultArtifact` attribute (`new DefaultArtifact(groupId, artifactId, classifier, "jar", version)`)
-   — the classifier applies only to the jar; the pom artifact is always built with
-   `classifier=null`, since one pom describes the groupId:artifactId:version as a whole, not one
-   variant. Always installs to the local repository first (mirroring `mvn deploy` semantics), then
-   optionally deploys to a remote repository if credentials/URL are supplied. Resolves the local repo
-   path with Maven's own precedence: `-Dmaven.repo.local` system property → `<localRepository>` in
-   `~/.m2/settings.xml` → default `~/.m2/repository`.
+7. **`PublishArtifact.publishLocal(BuiltJar)` / `.publish(BuiltJar, remoteMaven, username, password)`**
+   — publishes the jar+pom using the Maven Resolver (Aether) libraries directly (no Maven installation
+   required), with the variant's classifier as a real `DefaultArtifact` attribute (`new
+   DefaultArtifact(groupId, artifactId, classifier, "jar", version)`) — the classifier applies only to
+   the jar; the pom artifact is always built with `classifier=null`, since one pom describes the
+   groupId:artifactId:version as a whole, not one variant. Always installs to the local repository
+   first (mirroring `mvn deploy` semantics), then optionally deploys to a remote repository if
+   credentials/URL are supplied. Resolves the local repo path with Maven's own precedence:
+   `-Dmaven.repo.local` system property → `<localRepository>` in `~/.m2/settings.xml` → default
+   `~/.m2/repository`.
 
-### Archive conversion (`ArchiveConversionService`)
+### Archive conversion (`NormalizeArchive`)
 
 A downloaded/local variant binary that's really a tar.gz, tar.xz, or 7z archive
 (`isConvertibleArchive(Path)`) gets extracted and re-packed as a genuine zip before bundling — not
 left as-is — because `BinaryWrapperMain.java`'s only signal for "should this resource be extracted
 as a folder at install time, or installed as a plain executable" is a zip-magic-number check
 (`isZipFile`), which a tar/xz/7z archive's bytes would fail. Anything else (a plain file, or an
-already-`.zip` file) passes through `BinaryWrapperProject`'s existing copy-as-is path unchanged —
-`ArchiveConversionService` is only ever invoked for the archive-shaped case.
+already-`.zip` file) passes straight through `normalize()` unchanged.
 
 Detection is **by real content signature**, not filename, for xz and 7z — both have an unambiguous
 magic number, so `isXz`/`isSevenZip` read the file's first bytes and check them via
@@ -159,7 +206,7 @@ reader/writer at all, and **no** XZ/LZMA2 support whatsoever — hand-rolling a 
 isn't a reasonable ask for a packaging tool. `org.apache.commons:commons-compress` supplies the TAR
 and 7z (`SevenZFile`) readers plus the `matches()` signature detectors used above; `org.tukaani:xz`
 supplies the actual XZ/LZMA2 decoder that both commons-compress (for signature detection) and this
-service (for the real decompression, via `XZInputStream`) delegate to — it's declared directly
+stage (for the real decompression, via `XZInputStream`) delegate to — it's declared directly
 rather than left as an implicit transitive dependency. Two API quirks worth knowing if you touch
 this code: `SevenZFile` does *not* implement `InputStream` (no `transferTo` shortcut — read via its
 own `read(byte[])` after `getNextEntry()`), while `TarArchiveInputStream` does (via
@@ -169,54 +216,13 @@ own `read(byte[])` after `getNextEntry()`), while `TarArchiveInputStream` does (
 real gzip content is safe now — the extension+signature `&&` in `isTarGz` means it correctly falls
 through to plain-copy instead of trying (and failing) to decode it — but a fixture named `.7z`,
 `.tar.xz`, or `.txz` needs to actually **be** valid content in that format, since xz/7z detection
-no longer looks at the extension at all. This is exactly what bit `AppTest` and
+no longer looks at the extension at all. This is exactly what bit `AppTest` and the old
 `PackagesPublishingServiceTest` once already (their fixture URLs were `.tar.gz`-named purely for
 cosmetic realism, serving plain fake-text bytes) — now fixed by that same `&&`, though their fixture
-URLs were also renamed to a neutral `.bin` extension for clarity. See `ArchiveConversionServiceTest`
-for both the positive (`createTarGz`/`createTarXz`/`createSevenZip` helpers building real archives)
-and negative (wrong-extension, wrong-content) cases, and `PackagingServiceTest`'s end-to-end
-tar.gz-to-nested-zip test.
-
-### Declarative config pipeline (what `Main` actually runs)
-
-This pipeline reads a declarative packages config (see `sample_files.yaml`) and publishes every
-package/version/variant it can fully resolve.
-
-- **Domain model**: `PackagesConfig` (list of `PackageDefinition`) → `PackageDefinition` (group,
-  `artifactId`, `versions`, list of `VariantBinary`) → `VariantBinary` (os/arch/release, plus either a
-  `urlTemplate` or a `pathTemplate` — see below). `artifactId` is used verbatim — there's no
-  `%OS%`/`%ARCH%` templating in the package key (there used to be; it was removed in favor of using
-  Maven's actual classifier mechanism, see next paragraph). Every variant of a package shares that one
-  `artifactId`; what distinguishes them is `VariantBinary.classifier()` (`<os>-<arch>[-<release>]`),
-  computed fresh per variant, never stored on the package.
-- **Classifiers actually count now**: `PackageResolutionService` carries each variant's classifier
-  into `ResolvedPackageBinary.classifier`, `PackagingService.packageAndPublish(...)` takes it as an
-  explicit parameter, and `MavenPublishingService` passes it straight into `DefaultArtifact` (see
-  above) — so `mytool` linux and windows variants of the same version install as
-  `mytool-1.0.0-linux-x64.jar` / `mytool-1.0.0-windows-x64.jar` under one shared `mytool-1.0.0.pom`,
-  the real Maven multi-classifier layout, not as two artifacts with different fabricated artifactIds.
-  `PackagingService` still needs a filesystem-unique name per variant for its staging directory/
-  resource key/generated wrapper class (two variants can't share a build directory) — that's the
-  internal `stagingName = "<artifactId>-<classifier>"` mentioned above; it never reaches Maven.
-- **`PackagesConfigService`** — reads only the `packages:` map of the YAML file (via SnakeYAML) into a
-  `PackagesConfig`. Other top-level sections (`publish_repositories`, `github`) aren't modeled yet. A
-  variant declares its binary source as either `url:` (`VariantBinary.isDownloadable()`) or `path:`
-  (`VariantBinary.isLocal()`) — mutually intended alternatives; if a variant has neither (e.g. the
-  `uvm` entries, which only declare a `github_release` asset path) it parses to a value that's neither,
-  rather than failing — there's no version-from-GitHub or GitHub-asset-download support yet. A package
-  with no `versions` list parses to an empty list rather than failing, for the same reason.
-- **`PackageResolutionService`** — walks every package → version → variant combination. For a `path:`
-  variant it substitutes placeholders and uses the file directly if it exists on disk (skipping,
-  logged, if it doesn't); for a `url:` variant it delegates to `BinaryDownloadService`; a variant with
-  neither is skipped and logged. Produces a `ResolvedPackageBinary` (binaryPath, group, artifactId,
-  version, classifier) per resolved variant — the exact shape `PackagingService.packageAndPublish()`
-  takes.
-- **`BinaryDownloadService`** — fetches one variant's URL to disk via `java.net.http.HttpClient`. Not
-  invoked at all for `path:` variants.
-- **`PackagesPublishingService`** — the top-level orchestrator `Main --yaml` calls: reads the config via
-  `PackagesConfigService`, resolves+downloads via `PackageResolutionService`, then hands each resulting
-  `ResolvedPackageBinary` (including its classifier) to its own `PackagingService(stagingDir,
-  localRepoOverride)` instance for packaging and local-repo publishing.
+URLs were also renamed to a neutral `.bin` extension for clarity. See `NormalizeArchiveTest` for both
+the positive (`createTarGz`/`createTarXz`/`createSevenZip` helpers building real archives) and negative
+(wrong-extension, wrong-content) cases, and `PackagesPipelineTest`'s end-to-end tar.gz-to-nested-zip
+test.
 
 ### Other files
 
@@ -224,8 +230,8 @@ package/version/variant it can fully resolve.
   describing multiple packages/versions/OS-arch variants and remote publish targets (with secrets
   referenced by name, not embedded). Variant os/arch/release map to a real Maven classifier
   (`<os>-<arch>[-<release>]`, the `os-maven-plugin` / `com.google.osdetector` convention) rather than
-  to any templating in the package key. The `packages:` section is now parsed by
-  `PackagesConfigService`; `publish_repositories` and `github` are not modeled yet.
+  to any templating in the package key. The `packages:` section is now parsed by `ReadPackagesConfig`;
+  `publish_repositories` and `github` are not modeled yet.
 - `Sample.groovy` (`app/src/main/groovy/org/example/Sample.groovy`, no subpackage) is scratch/WIP code
   referencing a `NodeJarResource` class that does not exist anywhere in the codebase. It compiles
   (Groovy resolves unknown symbols lazily) but would throw at runtime if invoked — treat it as
@@ -237,7 +243,7 @@ package/version/variant it can fully resolve.
 an explicit decision to keep this small. It's a static utility (`Logger.info(msg)`, `Logger.error(msg)`,
 `Logger.configureSilent(boolean)`, `Logger.configureTimestamps(boolean)`) rather than an injected
 collaborator, specifically so that deeply nested call sites — including the anonymous
-`RepositoryListener`/`TransferListener` inner classes in `MavenPublishingService`, which are built by
+`RepositoryListener`/`TransferListener` inner classes in `PublishArtifact`, which are built by
 `protected static` factory methods with no instance to inject into — can log without threading a
 `Logger` instance through every constructor.
 
@@ -250,12 +256,12 @@ collaborator, specifically so that deeply nested call sites — including the an
   and the message: `<timestamp> [tag] message`. It's a thin wrapper — `TaggedLogger.info`/`.error`
   just prepend `"[${tag}] "` to the message and delegate to the static `Logger`, so it inherits
   silent/timestamp behavior automatically rather than duplicating it. Every package-processing log
-  line is tagged, created fresh per package/variant rather than cached: `PackageResolutionService`
-  tags with `group:artifactId` (one tag per config entry, shared across that package's
-  versions/variants, since resolution-level messages aren't variant-specific until a classifier is
-  picked); `PackagingService` and `MavenPublishingService` (via a `tag` parameter threaded into
-  `repositoryListener`/`transferListener`) tag with `group:artifactId:classifier` since each
-  `packageAndPublish()`/`publish()` call handles exactly one resolved variant.
+  line is tagged, created fresh per package/variant rather than cached: `ExpandPackageVariants` and
+  `FetchVariantBinary` both tag with `group:artifactId` (one tag per config entry, shared across that
+  package's versions/variants, since expand/fetch-level messages aren't variant-specific until a
+  classifier is picked); `PublishArtifact` (via a `tag` parameter threaded into
+  `repositoryListener`/`transferListener`) tags with `group:artifactId:classifier` since each
+  `publish()`/`publishLocal()` call handles exactly one resolved variant.
 
 Both `silent` and `timestamps` are process-wide static state on `Logger`. Tests that flip either via
 `configureSilent(true)`/`configureTimestamps(true)` must reset them in a `cleanup:` block (see
@@ -291,9 +297,10 @@ suite, these are genuinely real integration tests, not hermetic/offline ones:
   help:evaluate -Dexpression=os.detected.classifier` / a throwaway Gradle build that prints
   `osdetector.classifier`) rather than assuming a value or cross-trusting the other tool's plugin, then
   publishes a test artifact under that exact classifier (plus a second, fixed `demo-classifier` for
-  the explicit-classifier scenario) via `PackagingService` — the same production code path everything
-  else in this project uses, into a `@TempDir`-sandboxed local repo, never touching a real `~/.m2` or
-  the project's own `testprojects/`/`downloads/`.
+  the explicit-classifier scenario) by composing the same three pipeline stages `PackagesPipeline`
+  itself runs after fetch (`ScaffoldWrapperProject` → `CompileAndJarProject` → `PublishArtifact`) —
+  the same production code path everything else in this project uses, into a `@TempDir`-sandboxed
+  local repo, never touching a real `~/.m2` or the project's own `testprojects/`/`downloads/`.
 - Both real builds are driven by copying the resolved dependency to a known directory
   (`dependency:copy-dependencies` for Maven, a `Copy` task from `configurations.compileClasspath` for
   Gradle) and asserting the expected classifier-suffixed jar filename exists there — proof the actual

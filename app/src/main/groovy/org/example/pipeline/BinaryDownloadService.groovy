@@ -1,4 +1,4 @@
-package org.example.service
+package org.example.pipeline
 
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -7,7 +7,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 /**
- * Fetches variant binaries from a remote URL to a local path.
+ * Fetches variant binaries from a remote URL to a local path. Used by {@link FetchVariantBinary}.
  */
 class BinaryDownloadService {
 

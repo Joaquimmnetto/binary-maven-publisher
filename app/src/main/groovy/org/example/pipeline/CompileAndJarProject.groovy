@@ -1,4 +1,7 @@
-package org.example.service
+package org.example.pipeline
+
+import org.example.domain.BuiltJar
+import org.example.domain.ScaffoldedProject
 
 import javax.tools.Diagnostic
 import javax.tools.DiagnosticCollector
@@ -17,11 +20,11 @@ import java.util.jar.Manifest
 import java.util.stream.Stream
 
 /**
- * Builds a generated wrapper project using only the JDK's own compiler and jar writer,
- * so the tool never depends on a Maven installation. Layout conventions match Maven's
- * so that {@link MavenPublishingService} can publish what is produced here.
+ * Compiles a {@link ScaffoldedProject} using only the JDK's own compiler and jar writer, so the
+ * tool never depends on a Maven installation. Layout conventions match Maven's so that
+ * {@link PublishArtifact} can publish what is produced here.
  */
-class JarBuildService {
+class CompileAndJarProject {
 
     /** Bytecode level of the generated wrapper — matches the JDK this tool is built against. */
     protected static final String JAVA_RELEASE = "17"
@@ -30,14 +33,13 @@ class JarBuildService {
     protected static final LocalDateTime JAR_ENTRY_TIME = LocalDateTime.of(1980, 2, 1, 0, 0)
 
     /**
-     * Compiles the generated project and packages it as target/<artifactId>-<version>.jar,
-     * the same path 'mvn package' would produce.
-     *
-     * @return the jar that was written, ready to hand to MavenPublishingService for publishing
+     * Compiles the scaffolded project and packages it as target/<stagingName>-<version>.jar, the
+     * same path 'mvn package' would produce.
      */
-    Path buildJar(Path projectRoot, String artifactId, String version) {
-        def target = projectRoot.resolve("target")
-        def classesDir = target.resolve("classes")
+    BuiltJar compile(ScaffoldedProject project) {
+        Path projectRoot = project.projectDir
+        Path target = projectRoot.resolve("target")
+        Path classesDir = target.resolve("classes")
 
         deleteRecursively(classesDir)
         Files.createDirectories(classesDir)
@@ -50,9 +52,9 @@ class JarBuildService {
             entries.filter { it.fileName.toString().endsWith(".jar") }.forEach { Files.delete(it) }
         }
 
-        def jar = target.resolve("${artifactId}-${version}.jar")
+        Path jar = target.resolve("${project.stagingName}-${project.version}.jar")
         writeJar(classesDir, jar)
-        return jar
+        BuiltJar.from(project, jar)
     }
 
     protected static void compileSources(Path sourceDir, Path classesDir) {

@@ -1,5 +1,6 @@
-package org.example.service
+package org.example.pipeline
 
+import org.example.domain.BuiltJar
 import org.example.logging.Logger
 import org.example.logging.TaggedLogger
 
@@ -27,33 +28,36 @@ import java.nio.file.Path
 import java.nio.file.Paths
 
 /**
- * Publishes a jar+pom to a local (and optionally remote) Maven repository using the Maven
- * Resolver (Aether) libraries directly — no Maven installation required.
+ * Publishes a {@link BuiltJar} to a local (and optionally remote) Maven repository using the
+ * Maven Resolver (Aether) libraries directly — no Maven installation required. The final stage of
+ * the packages pipeline.
  */
-class MavenPublishingService {
+class PublishArtifact {
 
     private final Path localRepoOverride
 
-    MavenPublishingService(Path localRepoOverride = null) {
+    PublishArtifact(Path localRepoOverride = null) {
         this.localRepoOverride = localRepoOverride
     }
 
     private static Path requireFile(Path path) {
-        if(!Files.exists(path) && !Files.isDirectory(path)) {
+        if (!Files.exists(path) && !Files.isDirectory(path)) {
             throw new IllegalStateException("Could not find file $path")
         }
         return path
     }
 
-    void publishLocal(Path pomXml, Path jar, String groupId, String artifactId, String version,
-                       String classifier = null) {
-        publish(pomXml, jar, groupId, artifactId, version, classifier, null, null, null)
+    void publishLocal(BuiltJar builtJar) {
+        publish(builtJar, null, null, null)
     }
 
-    void publish(Path pomXml, Path jar, String groupId, String artifactId, String version, String classifier,
-                 String remoteMaven, String username, String password) {
-        def pom = requireFile(pomXml)
-        def jarFile = requireFile(jar)
+    void publish(BuiltJar builtJar, String remoteMaven, String username, String password) {
+        def pom = requireFile(builtJar.pomPath)
+        def jarFile = requireFile(builtJar.jarPath)
+        String groupId = builtJar.group
+        String artifactId = builtJar.artifactId
+        String version = builtJar.version
+        String classifier = builtJar.classifier
         TaggedLogger logger = Logger.withTag(classifier ? "${groupId}:${artifactId}:${classifier}" : "${groupId}:${artifactId}")
 
         // 1. Initialize Maven Resolver System. It owns connection pools and file locks,
@@ -66,7 +70,7 @@ class MavenPublishingService {
             session.setRepositoryListener(repositoryListener(logger))
             session.setTransferListener(transferListener(logger))
 
-            // 2. Define Artifacts (JAR and your existing POM). The classifier applies only to the
+            // 2. Define Artifacts (JAR and existing POM). The classifier applies only to the
             // jar — the POM describes the groupId:artifactId:version as a whole, not one variant.
             // Aether artifacts are immutable: setFile() returns a new instance, so keep the result.
             Artifact jarArtifact = new DefaultArtifact(groupId, artifactId, classifier, "jar", version)
