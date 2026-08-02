@@ -39,24 +39,26 @@ Source is split into four packages under `org.example`, mirrored by the test tre
 
 - **`cli`** — argument parsing and delegation only (`Main.groovy`). Nothing else should live here.
 - **`domain`** — plain data objects (no I/O, no logging): `PackagesConfig`, `PackageDefinition`,
-  `VariantBinary`, `ResolvedPackageBinary`, `WorkItem`, `ScaffoldedProject`, `BuiltJar`. Each one is the
-  output shape of exactly one pipeline stage (see below) and the input shape of the next — a small
-  amount of *pure* derivation logic that only needs a domain object's own fields lives on the object
-  itself rather than in the stage that would otherwise recompute it (e.g.
-  `ResolvedPackageBinary.stagingName()`, `ResolvedPackageBinary.withBinaryPath(...)`,
-  `VariantBinary.classifier()`), but nothing here touches the filesystem or network.
+  `VariantBinary`, `ResolvedPackageBinary`, `WorkItem`, `ScaffoldedProject`, `BuiltJar`,
+  `GithubAssetRef`. Each one is the output shape of exactly one pipeline stage (see below) and the
+  input shape of the next — a small amount of *pure* derivation logic that only needs a domain
+  object's own fields lives on the object itself rather than in the stage that would otherwise
+  recompute it (e.g. `ResolvedPackageBinary.stagingName()`, `ResolvedPackageBinary.withBinaryPath(...)`,
+  `VariantBinary.classifier()`, `VariantBinary.resolveGithubAsset(...)`, `PackageDefinition.withVersions(...)`),
+  but nothing here touches the filesystem or network.
 - **`logging`** — `Logger` (see below), the one piece of cross-cutting infrastructure everything else
   is allowed to call directly rather than receive via constructor injection.
 - **`pipeline`** — everything that does actual work, structured as a fixed sequence of named stages
   rather than a generic `Command`/`Stage<I,O>` interface (deliberately rejected — see below) or a
-  scattered set of independently-callable services: `ReadPackagesConfig`, `ExpandPackageVariants`,
-  `FetchVariantBinary`, `NormalizeArchive`, `ScaffoldWrapperProject`, `CompileAndJarProject`,
-  `PublishArtifact`, orchestrated by `PackagesPipeline`; plus `BinaryDownloadService` (a plain
-  collaborator `FetchVariantBinary` calls, not a stage in its own right) and `WrapperClassName.java.txt`
-  (an inert reference file, see below). Each stage class has one method named for what it does (`read`,
-  `expand`, `fetch`, `normalize`, `scaffold`, `compile`, `publish`/`publishLocal`) taking the previous
-  stage's output domain object and returning the next one — never a generic `execute()`. Constructor
-  parameters are for collaborators/config that stay fixed across calls (e.g.
+  scattered set of independently-callable services: `ReadPackagesConfig`, `ResolveGithubVersions`,
+  `ExpandPackageVariants`, `FetchVariantBinary`, `NormalizeArchive`, `ScaffoldWrapperProject`,
+  `CompileAndJarProject`, `PublishArtifact`, orchestrated by `PackagesPipeline`; plus
+  `BinaryDownloadService`/`GithubReleaseService` (plain collaborators `FetchVariantBinary` and
+  `ResolveGithubVersions` call, not stages in their own right) and `WrapperClassName.java.txt` (an
+  inert reference file, see below). Each stage class has one method named for what it does (`read`,
+  `resolve`, `expand`, `fetch`, `normalize`, `scaffold`, `compile`, `publish`/`publishLocal`) taking
+  the previous stage's output domain object and returning the next one — never a generic `execute()`.
+  Constructor parameters are for collaborators/config that stay fixed across calls (e.g.
   `PublishArtifact(localRepoOverride)`, `FetchVariantBinary(downloadDir, downloadService)`); anything
   that varies per call, like the domain object being transformed, is a method parameter instead.
   One Groovy gotcha to know about: a constructor parameter's default value expression must not
@@ -91,46 +93,70 @@ Keep `Main` limited to argument parsing/validation and delegation — put orches
 
 `PackagesPipeline` doesn't read the YAML itself — `Main` (or a test) reads it via
 `ReadPackagesConfig.read(Path)` first and passes the resulting `PackagesConfig` in, so the pipeline's
-own entry point, `publishAll(PackagesConfig)`, only has to expand it into `WorkItem`s and run each one
-through `publishOne`: fetch → normalize → scaffold → compile → publishLocal, stopping early (skipping
-just that item) if `fetch` returns `null`.
+own entry point, `publishAll(PackagesConfig)`, first resolves any GitHub-discovered versions, then
+expands the result into `WorkItem`s and runs each one through `publishOne`: fetch → normalize →
+scaffold → compile → publishLocal, stopping early (skipping just that item) if `fetch` returns `null`.
 
-1. **`ReadPackagesConfig.read(Path) -> PackagesConfig`** — reads only the `packages:` map of the YAML
-   file (via SnakeYAML). Other top-level sections (`publish_repositories`, `github`) aren't modeled yet.
-   A variant declares its binary source as either `url:` (`VariantBinary.isDownloadable()`) or `path:`
-   (`VariantBinary.isLocal()`) — mutually intended alternatives; if a variant has neither (e.g. the
-   `uvm` entries, which only declare a `github_release` asset path) it parses to a value that's neither,
-   rather than failing — there's no version-from-GitHub or GitHub-asset-download support yet. A package
-   with no `versions` list parses to an empty list rather than failing, for the same reason.
+1. **`ReadPackagesConfig.read(Path) -> PackagesConfig`** — reads the `packages:` map and the
+   top-level `github:` section of the YAML file (via SnakeYAML). `publish_repositories` isn't
+   modeled yet. A variant declares its binary source as `url:` (`VariantBinary.isDownloadable()`),
+   `path:` (`VariantBinary.isLocal()`), or `github_release:` (`VariantBinary.isGithubRelease()`) —
+   mutually intended alternatives; a variant with none of the three parses to a value that's none of
+   them, rather than failing. A package with no `versions:` list parses to an empty list rather than
+   failing, for the same reason — unless `versions:` is the map form `{ from_github: true }`, which
+   sets `PackageDefinition.versionsFromGithub` and also leaves `versions` empty (deferred to stage 2).
+   `github:` `token:` falls back to `GITHUB_TOKEN`, then `GH_TOKEN`, if blank in the YAML — the
+   sibling `username:`/`GITHUB_USER` field is accepted (parsed nowhere, kept only for parity with
+   the sample file's shape) since GitHub's REST API authenticates with a bearer token alone.
 
-2. **`ExpandPackageVariants.expand(PackagesConfig) -> List<WorkItem>`** — the pure half of what used to
+2. **`ResolveGithubVersions.resolve(PackagesConfig) -> PackagesConfig`** — fills in `versions` for
+   every package with `versionsFromGithub` set, by calling `GithubReleaseService.listReleaseVersions`
+   against that package's `githubRepo` (`owner/repo`); a package without `versionsFromGithub` passes
+   through unchanged even if it also declares a `githubRepo` — the two are independent, exactly as
+   `sample_files.yaml`'s comment on the `examplecli` entry calls out, since a package's binaries can come
+   from GitHub releases without also using GitHub to *discover which versions exist*. Runs first in
+   `publishAll`, before `ExpandPackageVariants`, specifically so that stage never has to talk to the
+   network itself — it only ever sees an already-resolved versions list, github-discovered or not.
+   `GithubReleaseService.listReleaseVersions` excludes both draft and pre-release entries (only real,
+   published releases are usable versions) and strips a leading `v` from each tag name (`v2.0.11` →
+   `2.0.11`) so that substituting the version back into a `v%VERSION%` `github_release` template
+   reconstructs the original tag. Only the first 100 releases (one API page) are considered — no
+   pagination yet.
+
+3. **`ExpandPackageVariants.expand(PackagesConfig) -> List<WorkItem>`** — the pure half of what used to
    be one `PackageResolutionService`: walks every package → version → variant combination and produces
-   one `WorkItem` (group, artifactId, version, `VariantBinary`) per combination that has *some* usable
-   source declared. Skips (logged, via `Logger.withTag("group:artifactId")`) packages with no explicit
-   versions, and variants with neither a `url` nor a `path`. Deliberately does **not** check whether a
-   `path:` variant's file actually exists — that's an I/O concern, and belongs to the next stage — so a
-   `WorkItem` for a since-deleted local file is still produced here and only fails (skipped, logged)
-   once `FetchVariantBinary` actually looks for it.
+   one `WorkItem` (group, artifactId, version, `VariantBinary`, plus the owning package's `githubRepo`
+   and the config's `githubToken`, denormalized here the same way `group`/`artifactId` already are so
+   `FetchVariantBinary` needs nothing beyond the work item itself) per combination that has *some*
+   usable source declared. Skips (logged, via `Logger.withTag("group:artifactId")`) packages with no
+   explicit versions, and variants with none of `url`, `path`, or `github_release`. Deliberately does
+   **not** check whether a `path:` variant's file actually exists, or a `github_release` variant's
+   asset actually exists on GitHub — those are I/O concerns, and belong to the next stage — so a
+   `WorkItem` for a since-deleted local file (or a nonexistent release asset) is still produced here
+   and only fails (skipped/thrown, logged) once `FetchVariantBinary` actually looks for it.
 
-3. **`FetchVariantBinary.fetch(WorkItem) -> ResolvedPackageBinary`** (nullable) — the I/O half of the
+4. **`FetchVariantBinary.fetch(WorkItem) -> ResolvedPackageBinary`** (nullable) — the I/O half of the
    old `PackageResolutionService`, merged with what used to be a separately-orchestrated
    `BinaryDownloadService` call. For a `path:` variant it substitutes placeholders and uses the file
    directly if it exists on disk (returns `null`, logged, if it doesn't); for a `url:` variant it
    downloads via `BinaryDownloadService` (`java.net.http.HttpClient`) into a destination scoped by
-   artifactId/version/classifier. Produces a `ResolvedPackageBinary` (binaryPath, group, artifactId,
-   version, classifier) — every variant of the same package shares one `artifactId`; what distinguishes
-   them is `VariantBinary.classifier()` (`<os>-<arch>[-<release>]`), carried straight into
-   `ResolvedPackageBinary.classifier` and, eventually, into `PublishArtifact`'s real Maven
-   `DefaultArtifact` classifier (see below) — the real Maven multi-classifier layout, not fabricated
-   per-variant artifactIds.
+   artifactId/version/classifier; for a `github_release:` variant it resolves the tag/asset name via
+   `VariantBinary.resolveGithubAsset(version)` and downloads it via `GithubReleaseService.downloadAsset`
+   (using the work item's `githubRepo`/`githubToken`) into the same artifactId/version/classifier
+   destination shape, named after the asset instead of a URL's last path segment. Produces a
+   `ResolvedPackageBinary` (binaryPath, group, artifactId, version, classifier) — every variant of the
+   same package shares one `artifactId`; what distinguishes them is `VariantBinary.classifier()`
+   (`<os>-<arch>[-<release>]`), carried straight into `ResolvedPackageBinary.classifier` and,
+   eventually, into `PublishArtifact`'s real Maven `DefaultArtifact` classifier (see below) — the real
+   Maven multi-classifier layout, not fabricated per-variant artifactIds.
 
-4. **`NormalizeArchive.normalize(ResolvedPackageBinary) -> ResolvedPackageBinary`** — promoted from a
+5. **`NormalizeArchive.normalize(ResolvedPackageBinary) -> ResolvedPackageBinary`** — promoted from a
    side-effect buried inside project scaffolding to its own explicit stage between fetch and scaffold.
    See "Archive conversion" below for the detection/conversion details; the stage method itself just
    computes a sibling `<name>.zip` destination, converts into it if `NormalizeArchive.isConvertibleArchive`
    says so, and returns `resolved.withBinaryPath(destination)` — or `resolved` unchanged otherwise.
 
-5. **`ScaffoldWrapperProject.scaffold(ResolvedPackageBinary) -> ScaffoldedProject`** — reshaped from the
+6. **`ScaffoldWrapperProject.scaffold(ResolvedPackageBinary) -> ScaffoldedProject`** — reshaped from the
    old `BinaryWrapperProject`, which took a `Map<String, Path>` of named resources even though every
    real call site only ever bundled exactly one; now takes the single resolved binary directly. Given a
    `ResolvedPackageBinary`, scaffolds a Maven-layout project on disk (`src/main/resources`,
@@ -157,14 +183,14 @@ just that item) if `fetch` returns `null`.
      part of the build); keep it in sync with `BinaryWrapperMain.java` if the template's logic changes
      (zip-slip guard, zip-magic-number detection, etc.).
 
-6. **`CompileAndJarProject.compile(ScaffoldedProject) -> BuiltJar`** — compiles and jars the project
+7. **`CompileAndJarProject.compile(ScaffoldedProject) -> BuiltJar`** — compiles and jars the project
    `ScaffoldWrapperProject` just scaffolded, using only `javax.tools.ToolProvider.systemJavaCompiler`
    and `java.util.jar`, so the tool never depends on a Maven installation being present. Output path
    (`target/<stagingName>-<version>.jar`) and layout conventions mirror what `mvn package` would
    produce, since `PublishArtifact` publishes it next. Jar entries get a fixed timestamp so rebuilds of
    identical input are byte-reproducible.
 
-7. **`PublishArtifact.publishLocal(BuiltJar)` / `.publish(BuiltJar, remoteMaven, username, password)`**
+8. **`PublishArtifact.publishLocal(BuiltJar)` / `.publish(BuiltJar, remoteMaven, username, password)`**
    — publishes the jar+pom using the Maven Resolver (Aether) libraries directly (no Maven installation
    required), with the variant's classifier as a real `DefaultArtifact` attribute (`new
    DefaultArtifact(groupId, artifactId, classifier, "jar", version)`) — the classifier applies only to
@@ -174,6 +200,45 @@ just that item) if `fetch` returns `null`.
    credentials/URL are supplied. Resolves the local repo path with Maven's own precedence:
    `-Dmaven.repo.local` system property → `<localRepository>` in `~/.m2/settings.xml` → default
    `~/.m2/repository`.
+
+### GitHub release integration (`GithubReleaseService`)
+
+`GithubReleaseService` (used by both `ResolveGithubVersions` and `FetchVariantBinary`) talks to
+GitHub's REST API (`api.github.com` by default — the base URL is a constructor parameter
+specifically so tests can point it at a local fixture instead of the network) for two things:
+
+- **`listReleaseVersions(repo, token) -> List<String>`** — `GET /repos/{repo}/releases?per_page=100`,
+  filters out `draft`/`prerelease` entries, and strips a leading `v` from each `tag_name`.
+- **`downloadAsset(repo, GithubAssetRef, destination, token) -> Path`** — first
+  `GET /repos/{repo}/releases/tags/{tag}` to find the numeric asset id matching `assetName` among
+  that release's `assets`, then `GET /repos/{repo}/releases/assets/{id}` with
+  `Accept: application/octet-stream` to fetch the actual bytes.
+
+Both requests carry `Authorization: Bearer {token}` when a token is available — this is the only
+auth GitHub's REST API needs; there's no username/password variant to wire up. The asset-download
+request is the one subtle part: GitHub answers it with a redirect to a signed, short-lived URL on
+a *different host* (object storage), and `HttpClient`'s default redirect handling already strips
+the `Authorization` header on a cross-host redirect — which is exactly what's wanted, since the
+signed URL is self-authorizing and forwarding a bearer token to it would do nothing but leak it. No
+extra code was needed to get this right; it would be easy to *break* by switching to a client/request
+config that forwards headers unconditionally across redirects.
+
+JSON responses are parsed with `groovy.json.JsonSlurper` — already pulled in transitively by the
+`groovy-all` umbrella dependency, so no new library was added for this.
+
+Known, deliberate limitations (documented rather than built around, since there was no concrete
+need driving them yet):
+
+- No pagination past the first 100 releases when listing — a repo with more releases than that
+  simply won't offer the older ones as candidate versions.
+- `GithubReleaseServiceTest` runs against a loopback `HttpServer` fixture that plays the GitHub API
+  (same technique `AppTest` uses for plain HTTP downloads) rather than the real network — unlike the
+  Maven/Gradle consumer tests, there's no live-network integration test against the real GitHub API,
+  to avoid a flaky, rate-limit-prone test suite.
+- `ReadPackagesConfigTest`'s env-fallback case only asserts the token is `null` when
+  `GITHUB_TOKEN`/`GH_TOKEN` aren't already set in the running environment — CI systems (GitHub
+  Actions in particular) often export `GITHUB_TOKEN` automatically, so the assertion is skipped
+  rather than failed outright when either is present, to avoid a test that's flaky specifically in CI.
 
 ### Archive conversion (`NormalizeArchive`)
 
@@ -226,12 +291,12 @@ test.
 
 ### Other files
 
-- `sample_files.yaml` is a config sample sketching a not-yet-implemented declarative mode: a YAML file
-  describing multiple packages/versions/OS-arch variants and remote publish targets (with secrets
-  referenced by name, not embedded). Variant os/arch/release map to a real Maven classifier
-  (`<os>-<arch>[-<release>]`, the `os-maven-plugin` / `com.google.osdetector` convention) rather than
-  to any templating in the package key. The `packages:` section is now parsed by `ReadPackagesConfig`;
-  `publish_repositories` and `github` are not modeled yet.
+- `sample_files.yaml` is a config sample: a YAML file describing multiple packages/versions/OS-arch
+  variants, GitHub credentials, and remote publish targets (with secrets referenced by name, not
+  embedded). Variant os/arch/release map to a real Maven classifier (`<os>-<arch>[-<release>]`, the
+  `os-maven-plugin` / `com.google.osdetector` convention) rather than to any templating in the
+  package key. The `packages:` and top-level `github:` sections are parsed by `ReadPackagesConfig`;
+  `publish_repositories` is not modeled yet.
 - `Sample.groovy` (`app/src/main/groovy/org/example/Sample.groovy`, no subpackage) is scratch/WIP code
   referencing a `NodeJarResource` class that does not exist anywhere in the codebase. It compiles
   (Groovy resolves unknown symbols lazily) but would throw at runtime if invoked — treat it as
@@ -256,10 +321,11 @@ collaborator, specifically so that deeply nested call sites — including the an
   and the message: `<timestamp> [tag] message`. It's a thin wrapper — `TaggedLogger.info`/`.error`
   just prepend `"[${tag}] "` to the message and delegate to the static `Logger`, so it inherits
   silent/timestamp behavior automatically rather than duplicating it. Every package-processing log
-  line is tagged, created fresh per package/variant rather than cached: `ExpandPackageVariants` and
-  `FetchVariantBinary` both tag with `group:artifactId` (one tag per config entry, shared across that
-  package's versions/variants, since expand/fetch-level messages aren't variant-specific until a
-  classifier is picked); `PublishArtifact` (via a `tag` parameter threaded into
+  line is tagged, created fresh per package/variant rather than cached: `ResolveGithubVersions`,
+  `ExpandPackageVariants`, and `FetchVariantBinary` all tag with `group:artifactId` (one tag per
+  config entry, shared across that package's versions/variants, since resolve/expand/fetch-level
+  messages aren't variant-specific until a classifier is picked); `PublishArtifact` (via a `tag`
+  parameter threaded into
   `repositoryListener`/`transferListener`) tags with `group:artifactId:classifier` since each
   `publish()`/`publishLocal()` call handles exactly one resolved variant.
 

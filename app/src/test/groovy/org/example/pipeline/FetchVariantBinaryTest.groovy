@@ -1,5 +1,6 @@
 package org.example.pipeline
 
+import org.example.domain.GithubAssetRef
 import org.example.domain.VariantBinary
 import org.example.domain.WorkItem
 import spock.lang.Specification
@@ -90,5 +91,39 @@ class FetchVariantBinaryTest extends Specification {
         then:
         resolved.every { it.artifactId == "nodejs" }
         resolved.collect { it.classifier } as Set == ["linux-x64", "windows-x64"] as Set
+    }
+
+    def "downloads a github_release variant via GithubReleaseService, resolving its tag and asset name from the version"() {
+        given:
+        String capturedRepo
+        GithubAssetRef capturedAsset
+        String capturedToken
+        def fakeGithubReleaseService = new GithubReleaseService() {
+            @Override
+            Path downloadAsset(String repo, GithubAssetRef asset, Path destination, String token) {
+                capturedRepo = repo
+                capturedAsset = asset
+                capturedToken = token
+                Files.createDirectories(destination.parent)
+                Files.write(destination, "examplecli binary".bytes)
+            }
+        }
+        def item = new WorkItem("com.example", "examplecli", "2.0.11",
+                new VariantBinary("linux", "x64", "musl", null, null, "v%VERSION%/examplecli-x86_64-unknown-linux-musl"),
+                "octo-org/example-cli", "ghp_exampleToken")
+
+        when:
+        def resolved = new FetchVariantBinary(downloadDir, new BinaryDownloadService(), fakeGithubReleaseService).fetch(item)
+
+        then:
+        capturedRepo == "octo-org/example-cli"
+        capturedAsset.tag == "v2.0.11"
+        capturedAsset.assetName == "examplecli-x86_64-unknown-linux-musl"
+        capturedToken == "ghp_exampleToken"
+
+        resolved.classifier == "linux-x64-musl"
+        resolved.binaryPath == downloadDir.resolve("examplecli").resolve("2.0.11").resolve("linux-x64-musl")
+                .resolve("examplecli-x86_64-unknown-linux-musl")
+        Files.exists(resolved.binaryPath)
     }
 }

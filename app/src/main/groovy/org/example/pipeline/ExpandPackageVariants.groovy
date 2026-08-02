@@ -9,37 +9,41 @@ import org.example.logging.TaggedLogger
 
 /**
  * Expands a {@link PackagesConfig} into a flat list of work items — one per package/version/
- * variant that declares a usable binary source (a {@code url} or a {@code path}). Pure: no I/O
- * happens here, only the config's own declared shape is consulted. A package with no explicit
- * versions, or a variant with neither a url nor a path, is skipped and logged rather than failing
- * the whole run. Every log line is tagged with the package's group:artifactId (see
+ * variant that declares a usable binary source (a {@code url}, a {@code path}, or a
+ * {@code github_release}). Pure: no I/O happens here, only the config's own declared shape is
+ * consulted — by the time this runs, {@code ResolveGithubVersions} has already turned any
+ * `versions: { from_github: true }` package into one with an explicit versions list, so this
+ * stage never has to talk to GitHub itself. A package with no explicit versions, or a variant
+ * with neither a url, path, nor github_release, is skipped and logged rather than failing the
+ * whole run. Every log line is tagged with the package's group:artifactId (see
  * {@link Logger#withTag}).
  */
 class ExpandPackageVariants {
 
     List<WorkItem> expand(PackagesConfig config) {
-        config.packages.collectMany { expandPackage(it) }
+        config.packages.collectMany { expandPackage(it, config.githubToken) }
     }
 
-    private List<WorkItem> expandPackage(PackageDefinition pkg) {
+    private List<WorkItem> expandPackage(PackageDefinition pkg, String githubToken) {
         TaggedLogger logger = Logger.withTag("${pkg.group}:${pkg.artifactId}")
         if (pkg.versions.isEmpty()) {
             logger.info "-> Skipping — no explicit versions configured"
             return []
         }
-        pkg.versions.collectMany { version -> expandVersion(pkg, version, logger) }
+        pkg.versions.collectMany { version -> expandVersion(pkg, version, githubToken, logger) }
     }
 
-    private List<WorkItem> expandVersion(PackageDefinition pkg, String version, TaggedLogger logger) {
-        pkg.variants.findResults { variant -> expandVariant(pkg, version, variant, logger) }
+    private List<WorkItem> expandVersion(PackageDefinition pkg, String version, String githubToken,
+                                          TaggedLogger logger) {
+        pkg.variants.findResults { variant -> expandVariant(pkg, version, variant, githubToken, logger) }
     }
 
     private static WorkItem expandVariant(PackageDefinition pkg, String version, VariantBinary variant,
-                                           TaggedLogger logger) {
-        if (!variant.downloadable && !variant.local) {
-            logger.info "-> Skipping ${variant.classifier()} — no url or path configured"
+                                           String githubToken, TaggedLogger logger) {
+        if (!variant.downloadable && !variant.local && !variant.githubRelease) {
+            logger.info "-> Skipping ${variant.classifier()} — no url, path, or github_release configured"
             return null
         }
-        new WorkItem(pkg.group, pkg.artifactId, version, variant)
+        new WorkItem(pkg.group, pkg.artifactId, version, variant, pkg.githubRepo, githubToken)
     }
 }

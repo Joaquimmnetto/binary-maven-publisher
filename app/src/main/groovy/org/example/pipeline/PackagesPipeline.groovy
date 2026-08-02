@@ -6,12 +6,13 @@ import org.example.domain.WorkItem
 import java.nio.file.Path
 
 /**
- * The full packages pipeline, run once per package/version/variant: read a declarative config
- * (see sample_files.yaml), expand it into work items, then for each one — fetch, normalize,
- * scaffold, compile, and publish. See CLAUDE.md for the full stage list and rationale.
+ * The full packages pipeline, run once per package/version/variant: resolve any GitHub-discovered
+ * versions, expand the config into work items, then for each one — fetch, normalize, scaffold,
+ * compile, and publish. See CLAUDE.md for the full stage list and rationale.
  */
 class PackagesPipeline {
 
+    private final ResolveGithubVersions resolveGithubVersionsStage
     private final ExpandPackageVariants expandStage
     private final FetchVariantBinary fetchStage
     private final NormalizeArchive normalizeStage
@@ -20,12 +21,14 @@ class PackagesPipeline {
     private final PublishArtifact publishStage
 
     PackagesPipeline(Path stagingDir, Path downloadDir, Path localRepoOverride = null,
+                      ResolveGithubVersions resolveGithubVersionsStage = new ResolveGithubVersions(),
                       ExpandPackageVariants expandStage = new ExpandPackageVariants(),
                       FetchVariantBinary fetchStage = null,
                       NormalizeArchive normalizeStage = new NormalizeArchive(),
                       ScaffoldWrapperProject scaffoldStage = null,
                       CompileAndJarProject compileStage = new CompileAndJarProject(),
                       PublishArtifact publishStage = null) {
+        this.resolveGithubVersionsStage = resolveGithubVersionsStage
         this.expandStage = expandStage
         this.fetchStage = fetchStage ?: new FetchVariantBinary(downloadDir)
         this.normalizeStage = normalizeStage
@@ -35,7 +38,8 @@ class PackagesPipeline {
     }
 
     void publishAll(PackagesConfig config) {
-        def workItems = expandStage.expand(config)
+        def resolvedConfig = resolveGithubVersionsStage.resolve(config)
+        def workItems = expandStage.expand(resolvedConfig)
         workItems.each { publishOne(it) }
     }
 

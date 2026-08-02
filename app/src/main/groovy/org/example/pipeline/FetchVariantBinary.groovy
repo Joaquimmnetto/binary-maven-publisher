@@ -1,5 +1,6 @@
 package org.example.pipeline
 
+import org.example.domain.GithubAssetRef
 import org.example.domain.ResolvedPackageBinary
 import org.example.domain.VariantBinary
 import org.example.domain.WorkItem
@@ -10,25 +11,35 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 /**
- * Fetches one work item's binary — downloading it if the variant declares a {@code url}, or
- * using a local {@code path} as-is — producing a {@link ResolvedPackageBinary}. A missing local
- * file is only discoverable here, not during the pure expand stage; it's skipped and logged
- * (returning {@code null}) rather than failing the whole run.
+ * Fetches one work item's binary — downloading it if the variant declares a {@code url},
+ * downloading a named GitHub release asset if it declares a {@code github_release}, or using a
+ * local {@code path} as-is — producing a {@link ResolvedPackageBinary}. A missing local file is
+ * only discoverable here, not during the pure expand stage; it's skipped and logged (returning
+ * {@code null}) rather than failing the whole run.
  */
 class FetchVariantBinary {
 
     private final Path downloadDir
     private final BinaryDownloadService downloadService
+    private final GithubReleaseService githubReleaseService
 
-    FetchVariantBinary(Path downloadDir, BinaryDownloadService downloadService = new BinaryDownloadService()) {
+    FetchVariantBinary(Path downloadDir, BinaryDownloadService downloadService = new BinaryDownloadService(),
+                        GithubReleaseService githubReleaseService = new GithubReleaseService()) {
         this.downloadDir = downloadDir
         this.downloadService = downloadService
+        this.githubReleaseService = githubReleaseService
     }
 
     ResolvedPackageBinary fetch(WorkItem item) {
         VariantBinary variant = item.variant
         TaggedLogger logger = Logger.withTag("${item.group}:${item.artifactId}")
-        variant.local ? fetchLocal(item, logger) : fetchRemote(item, logger)
+        if (variant.local) {
+            return fetchLocal(item, logger)
+        }
+        if (variant.githubRelease) {
+            return fetchGithub(item, logger)
+        }
+        fetchRemote(item, logger)
     }
 
     private static ResolvedPackageBinary fetchLocal(WorkItem item, TaggedLogger logger) {
@@ -49,6 +60,16 @@ class FetchVariantBinary {
 
         logger.info "-> Downloading ${classifier}:${item.version} from ${url}"
         Path binaryPath = downloadService.download(url, destination)
+        new ResolvedPackageBinary(binaryPath, item.group, item.artifactId, item.version, classifier)
+    }
+
+    private ResolvedPackageBinary fetchGithub(WorkItem item, TaggedLogger logger) {
+        String classifier = item.variant.classifier()
+        GithubAssetRef asset = item.variant.resolveGithubAsset(item.version)
+        Path destination = downloadDir.resolve(item.artifactId).resolve(item.version).resolve(classifier).resolve(asset.assetName)
+
+        logger.info "-> Downloading ${classifier}:${item.version} from GitHub release ${item.githubRepo}@${asset.tag}"
+        Path binaryPath = githubReleaseService.downloadAsset(item.githubRepo, asset, destination, item.githubToken)
         new ResolvedPackageBinary(binaryPath, item.group, item.artifactId, item.version, classifier)
     }
 

@@ -2,6 +2,7 @@ package org.example.pipeline
 
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveOutputStream
+import org.example.domain.GithubAssetRef
 import spock.lang.Specification
 import spock.lang.TempDir
 
@@ -47,7 +48,7 @@ packages:
             }
         }
         def pipeline = new PackagesPipeline(stagingDir, downloadDir, localRepo,
-                new ExpandPackageVariants(), new FetchVariantBinary(downloadDir, fakeDownloadService))
+                new ResolveGithubVersions(), new ExpandPackageVariants(), new FetchVariantBinary(downloadDir, fakeDownloadService))
 
         when:
         pipeline.publishAll(new ReadPackagesConfig().read(yamlFile))
@@ -138,6 +139,49 @@ packages:
             true
         }
         verified
+    }
+
+    def "resolves versions from GitHub and publishes a github_release-sourced variant end to end"() {
+        given:
+        def fakeReleaseService = new GithubReleaseService() {
+            @Override
+            List<String> listReleaseVersions(String repo, String token) {
+                assert repo == "octo-org/example-cli"
+                ["2.0.11"]
+            }
+
+            @Override
+            Path downloadAsset(String repo, GithubAssetRef asset, Path destination, String token) {
+                assert repo == "octo-org/example-cli"
+                assert asset.tag == "v2.0.11"
+                assert asset.assetName == "examplecli-x86_64-unknown-linux-musl"
+                Files.createDirectories(destination.parent)
+                Files.write(destination, "examplecli binary".bytes)
+            }
+        }
+        def yamlFile = Files.writeString(configDir.resolve("packages.yaml"), '''
+packages:
+  com.example:examplecli:
+    github: octo-org/example-cli
+    versions:
+      from_github: true
+    variant_binaries:
+      - os: linux
+        arch: x64
+        release: musl
+        github_release: v%VERSION%/examplecli-x86_64-unknown-linux-musl
+''')
+        def pipeline = new PackagesPipeline(stagingDir, downloadDir, localRepo,
+                new ResolveGithubVersions(fakeReleaseService), new ExpandPackageVariants(),
+                new FetchVariantBinary(downloadDir, new BinaryDownloadService(), fakeReleaseService))
+
+        when:
+        pipeline.publishAll(new ReadPackagesConfig().read(yamlFile))
+
+        then:
+        def installedDir = localRepo.resolve("com/example/examplecli/2.0.11")
+        Files.exists(installedDir.resolve("examplecli-2.0.11-linux-x64-musl.jar"))
+        Files.exists(installedDir.resolve("examplecli-2.0.11.pom"))
     }
 
     private static Path createTarGz(Path destination, Map<String, byte[]> entries) {

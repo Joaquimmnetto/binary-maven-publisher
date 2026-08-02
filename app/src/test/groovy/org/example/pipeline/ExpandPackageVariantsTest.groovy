@@ -22,7 +22,7 @@ class ExpandPackageVariantsTest extends Specification {
 
     def "skips variants with neither a url nor a path"() {
         given:
-        def pkg = new PackageDefinition("com.example", "uvm", ["1.0.0"],
+        def pkg = new PackageDefinition("com.example", "examplecli", ["1.0.0"],
                 [new VariantBinary("linux", "x64", null, null)])
         def config = new PackagesConfig([pkg])
 
@@ -64,5 +64,22 @@ class ExpandPackageVariantsTest extends Specification {
         // something this pure stage can (or should) check.
         workItems.size() == 1
         workItems[0].variant.local
+    }
+
+    def "includes a github_release-only variant, stamping the package's repo and the config's token onto its work item"() {
+        given:
+        def pkg = new PackageDefinition("com.example", "examplecli", ["2.0.11"],
+                [new VariantBinary("linux", "x64", "musl", null, null, "v%VERSION%/examplecli-x86_64-unknown-linux-musl")],
+                "octo-org/example-cli", false)
+        def config = new PackagesConfig([pkg], "ghp_exampleToken")
+
+        when:
+        def workItems = new ExpandPackageVariants().expand(config)
+
+        then:
+        workItems.size() == 1
+        workItems[0].variant.githubRelease
+        workItems[0].githubRepo == "octo-org/example-cli"
+        workItems[0].githubToken == "ghp_exampleToken"
     }
 }

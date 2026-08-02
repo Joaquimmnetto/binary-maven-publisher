@@ -85,23 +85,81 @@ packages:
         given:
         def yaml = Files.writeString(tempDir.resolve("packages.yaml"), '''
 packages:
-  com.joaquimmnetto.binaries:uvm:
+  com.joaquimmnetto.binaries:examplecli:
+    github: octo-org/example-cli
     versions:
       from_github: true
     variant_binaries:
       - os: linux
         arch: x64
         release: musl
-        github_release: v%VERSION%/uvm-x86_64-unknown-linux-musl
+        github_release: v%VERSION%/examplecli-x86_64-unknown-linux-musl
 ''')
 
         when:
         def config = new ReadPackagesConfig().read(yaml)
 
         then:
-        def uvm = config.packages[0]
-        uvm.versions.isEmpty()
-        !uvm.variants[0].downloadable
-        uvm.variants[0].classifier() == "linux-x64-musl"
+        def examplecli = config.packages[0]
+        examplecli.githubRepo == "octo-org/example-cli"
+        examplecli.versionsFromGithub
+        examplecli.versions.isEmpty()
+        !examplecli.variants[0].downloadable
+        examplecli.variants[0].githubRelease
+        examplecli.variants[0].classifier() == "linux-x64-musl"
+    }
+
+    def "a package can declare a github repo while still listing its versions explicitly"() {
+        given:
+        def yaml = Files.writeString(tempDir.resolve("packages.yaml"), '''
+packages:
+  com.joaquimmnetto.binaries:manualtool:
+    github: com.example/manualtool
+    versions: ["1.0.0"]
+    variant_binaries:
+      - os: linux
+        arch: x64
+        github_release: v%VERSION%/manualtool-linux-x64
+''')
+
+        when:
+        def config = new ReadPackagesConfig().read(yaml)
+
+        then:
+        def pkg = config.packages[0]
+        pkg.githubRepo == "com.example/manualtool"
+        !pkg.versionsFromGithub
+        pkg.versions == ["1.0.0"]
+    }
+
+    def "reads the github bearer token from the top-level github section"() {
+        given:
+        def yaml = Files.writeString(tempDir.resolve("packages.yaml"), '''
+github:
+  token: ghp_exampleToken123
+packages:
+  com.example:ruby:
+''')
+
+        when:
+        def config = new ReadPackagesConfig().read(yaml)
+
+        then:
+        config.githubToken == "ghp_exampleToken123"
+    }
+
+    def "has no github token when neither the yaml nor the environment declares one"() {
+        given:
+        def yaml = Files.writeString(tempDir.resolve("packages.yaml"), '''
+packages:
+  com.example:ruby:
+''')
+
+        expect:
+        // Only meaningful when GITHUB_TOKEN/GH_TOKEN aren't already set in this environment —
+        // CI systems (e.g. GitHub Actions) often export GITHUB_TOKEN automatically, so this
+        // assertion is skipped rather than asserted unconditionally to avoid a flaky test.
+        System.getenv("GITHUB_TOKEN") || System.getenv("GH_TOKEN") ||
+                new ReadPackagesConfig().read(yaml).githubToken == null
     }
 }
