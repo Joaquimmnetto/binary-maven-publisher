@@ -1,0 +1,85 @@
+# A real, runnable configuration — based on sample_files.yaml's shape, but every URL/repo here
+# was verified (2026-08-02) to actually exist and resolve, unlike sample_files.yaml's illustrative
+# placeholders. Run with:
+#   ./gradlew run --args="--yaml packages.yaml --local-maven <a-local-repo-path>"
+
+github: # Only needed for private repos or to raise the unauthenticated GitHub API rate limit.
+  # token: falls back to the environment (GITHUB_TOKEN, then GH_TOKEN) if left blank here.
+  username:
+  token:
+
+packages:
+  com.joaquimmnetto.binaries:nodejs:
+    versions: [24.18.1, 26.5.1] # 24.18.1 is the current LTS ("Krypton"); 26.5.1 is current latest.
+    variant_binaries:
+      - os: linux
+        arch: x64
+        url: https://nodejs.org/dist/v%VERSION%/node-v%VERSION%-linux-x64.tar.xz
+      - os: windows
+        arch: x64
+        url: https://nodejs.org/dist/v%VERSION%/node-v%VERSION%-win-x64.zip
+      - os: macos
+        arch: arm64
+        url: https://nodejs.org/dist/v%VERSION%/node-v%VERSION%-darwin-arm64.tar.gz
+
+  com.joaquimmnetto.binaries:python:
+    # python.org itself only ships source tarballs / OS-specific installers, not portable
+    # cross-platform binaries — these come from astral-sh/python-build-standalone instead, whose
+    # release assets are fetched here as a plain `url:` (no github_release/API auth needed for a
+    # public repo's release assets — they're just files behind a redirect to a signed URL, which
+    # is why BinaryDownloadService now follows redirects; see its class comment). Its version
+    # string embeds the CPython version plus the build's release date (astral-sh cuts one release
+    # per build date bundling several CPython versions at once), e.g. 3.12.13+20260728.
+    versions: ["3.12.13+20260728", "3.11.15+20260728", "3.13.14+20260728"]
+    variant_binaries:
+      - os: linux
+        arch: x64
+        url: https://github.com/astral-sh/python-build-standalone/releases/download/20260728/cpython-%VERSION%-x86_64-unknown-linux-gnu-install_only.tar.gz
+      - os: windows
+        arch: x64
+        url: https://github.com/astral-sh/python-build-standalone/releases/download/20260728/cpython-%VERSION%-x86_64-pc-windows-msvc-install_only.tar.gz
+      - os: macos
+        arch: arm64
+        url: https://github.com/astral-sh/python-build-standalone/releases/download/20260728/cpython-%VERSION%-aarch64-apple-darwin-install_only.tar.gz
+
+  com.joaquimmnetto.binaries:ruby:
+    # No macOS variant: unlike Linux (rubies.travis-ci.org) and Windows (RubyInstaller's own
+    # GitHub releases), there's no current, reliable source of prebuilt macOS Ruby binaries —
+    # rvm.io's old macOS binary mirror is effectively abandoned (empty for any recent OS version).
+    versions: [3.4.5, 3.3.9]
+    variant_binaries:
+      - os: linux
+        arch: x64
+        url: https://rubies.travis-ci.org/ubuntu/22.04/x86_64/ruby-%VERSION%.tar.bz2
+      - os: windows
+        arch: x64
+        url: https://github.com/oneclick/rubyinstaller2/releases/download/RubyInstaller-%VERSION%-1/rubyinstaller-%VERSION%-1-x64.7z
+
+  com.joaquimmnetto.binaries:dotnet:
+    versions: [10.0.302, 8.0.423] # 10.0 is the current channel; 8.0 is the previous LTS.
+    variant_binaries:
+      - os: linux
+        arch: x64
+        url: https://builds.dotnet.microsoft.com/dotnet/Sdk/%VERSION%/dotnet-sdk-%VERSION%-linux-x64.tar.gz
+      - os: windows
+        arch: x64
+        url: https://builds.dotnet.microsoft.com/dotnet/Sdk/%VERSION%/dotnet-sdk-%VERSION%-win-x64.zip
+      - os: macos
+        arch: arm64
+        url: https://builds.dotnet.microsoft.com/dotnet/Sdk/%VERSION%/dotnet-sdk-%VERSION%-osx-arm64.tar.gz
+
+  com.joaquimmnetto.binaries:uvm: # GitHub release integration example — a real public repo.
+    github: larusso/unity-version-manager
+    versions:
+      from_github: true # Auto-discovers every non-draft, non-prerelease tag (v3.11.0, v3.10.0, ...).
+    variant_binaries:
+      - os: linux
+        arch: x64
+        release: musl
+        github_release: v%VERSION%/uvm-x86_64-unknown-linux-musl
+      - os: windows
+        arch: x64
+        github_release: v%VERSION%/uvm-x86_64-pc-windows-msvc.exe
+      - os: macos
+        arch: arm64
+        github_release: v%VERSION%/uvm-aarch64-apple-darwin

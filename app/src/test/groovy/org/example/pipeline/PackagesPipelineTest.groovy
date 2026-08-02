@@ -184,6 +184,91 @@ packages:
         Files.exists(installedDir.resolve("examplecli-2.0.11.pom"))
     }
 
+    def "a download failure for one variant is logged and does not stop the rest of the run"() {
+        given:
+        def flakyDownloadService = new BinaryDownloadService() {
+            @Override
+            Path download(URI source, Path destination) {
+                if (source.toString().contains("brokentool")) {
+                    throw new IllegalStateException("failed to download $source: HTTP 404")
+                }
+                Files.createDirectories(destination.parent)
+                Files.write(destination, "fake binary for ${source}".bytes)
+            }
+        }
+        def yamlFile = Files.writeString(configDir.resolve("packages.yaml"), '''
+packages:
+  com.example:brokentool:
+    versions: ["1.0.0"]
+    variant_binaries:
+      - os: linux
+        arch: x64
+        url: https://example.org/brokentool-%VERSION%-%OS%-%ARCH%.bin
+  com.example:workingtool:
+    versions: ["1.0.0"]
+    variant_binaries:
+      - os: linux
+        arch: x64
+        url: https://example.org/workingtool-%VERSION%-%OS%-%ARCH%.bin
+''')
+        def pipeline = new PackagesPipeline(stagingDir, downloadDir, localRepo,
+                new ResolveGithubVersions(), new ExpandPackageVariants(),
+                new FetchVariantBinary(downloadDir, flakyDownloadService))
+
+        when:
+        pipeline.publishAll(new ReadPackagesConfig().read(yamlFile))
+
+        then:
+        noExceptionThrown()
+        !Files.exists(localRepo.resolve("com/example/brokentool"))
+        Files.exists(localRepo.resolve("com/example/workingtool/1.0.0/workingtool-1.0.0-linux-x64.jar"))
+    }
+
+    def "a GitHub version-discovery failure for one package is logged and does not stop other packages"() {
+        given:
+        def flakyReleaseService = new GithubReleaseService() {
+            @Override
+            List<String> listReleaseVersions(String repo, String token) {
+                throw new IllegalStateException("failed to list releases for ${repo}: HTTP 403")
+            }
+        }
+        def yamlFile = Files.writeString(configDir.resolve("packages.yaml"), '''
+packages:
+  com.example:brokengithubtool:
+    github: octo-org/does-not-matter
+    versions:
+      from_github: true
+    variant_binaries:
+      - os: linux
+        arch: x64
+        github_release: v%VERSION%/brokengithubtool-linux
+  com.example:workingtool:
+    versions: ["1.0.0"]
+    variant_binaries:
+      - os: linux
+        arch: x64
+        url: https://example.org/workingtool-%VERSION%-%OS%-%ARCH%.bin
+''')
+        def fakeDownloadService = new BinaryDownloadService() {
+            @Override
+            Path download(URI source, Path destination) {
+                Files.createDirectories(destination.parent)
+                Files.write(destination, "fake binary for ${source}".bytes)
+            }
+        }
+        def pipeline = new PackagesPipeline(stagingDir, downloadDir, localRepo,
+                new ResolveGithubVersions(flakyReleaseService), new ExpandPackageVariants(),
+                new FetchVariantBinary(downloadDir, fakeDownloadService))
+
+        when:
+        pipeline.publishAll(new ReadPackagesConfig().read(yamlFile))
+
+        then:
+        noExceptionThrown()
+        !Files.exists(localRepo.resolve("com/example/brokengithubtool"))
+        Files.exists(localRepo.resolve("com/example/workingtool/1.0.0/workingtool-1.0.0-linux-x64.jar"))
+    }
+
     private static Path createTarGz(Path destination, Map<String, byte[]> entries) {
         new GZIPOutputStream(Files.newOutputStream(destination)).withCloseable { gzOut ->
             new TarArchiveOutputStream(gzOut).withCloseable { tarOut ->

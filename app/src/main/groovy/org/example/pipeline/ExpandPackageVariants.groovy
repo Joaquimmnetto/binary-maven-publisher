@@ -44,6 +44,14 @@ class ExpandPackageVariants {
             logger.info "-> Skipping ${variant.classifier()} — no url, path, or github_release configured"
             return null
         }
+        logger.verbose "-> Including ${variant.classifier()}:${version} (source: ${sourceKind(variant)})"
         new WorkItem(pkg.group, pkg.artifactId, version, variant, pkg.githubRepo, githubToken)
+    }
+
+    private static String sourceKind(VariantBinary variant) {
+        if (variant.local) {
+            return "path"
+        }
+        variant.githubRelease ? "github_release" : "url"
     }
 }

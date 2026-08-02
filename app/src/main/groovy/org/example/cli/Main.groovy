@@ -12,17 +12,19 @@ class Main {
 
     private static final String SILENT_FLAG = "--silent"
     private static final String TIMESTAMP_FLAG = "--timestamp"
-    private static final List<String> BOOLEAN_FLAGS = [SILENT_FLAG, TIMESTAMP_FLAG]
+    private static final String VERBOSE_FLAG = "--verbose"
+    private static final List<String> BOOLEAN_FLAGS = [SILENT_FLAG, TIMESTAMP_FLAG, VERBOSE_FLAG]
     private static final List<String> VALUE_FLAGS = ["--yaml", "--local-maven"]
 
     static void main(String[] args) {
         Map<String, String> options = parseOptions(args)
         Logger.configureSilent(options.containsKey(SILENT_FLAG))
         Logger.configureTimestamps(options.containsKey(TIMESTAMP_FLAG))
+        Logger.configureVerbose(options.containsKey(VERBOSE_FLAG))
 
         String yamlArg = options["--yaml"]
         if (!yamlArg) {
-            Logger.error "Usage: groovy Main.groovy --yaml <packages-file> [--local-maven <local-maven-repo-path>] [--silent] [--timestamp]"
+            Logger.error "Usage: groovy Main.groovy --yaml <packages-file> [--local-maven <local-maven-repo-path>] [--silent] [--timestamp] [--verbose]"
             System.exit(1)
         }
 

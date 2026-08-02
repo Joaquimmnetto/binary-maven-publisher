@@ -159,4 +159,128 @@ packages:
         Logger.configureTimestamps(false)
         server?.stop(0)
     }
+
+    def "without --verbose, only the existing info-level lines are logged"() {
+        given:
+        def server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            byte[] body = "fake binary".bytes
+            exchange.sendResponseHeaders(200, body.length)
+            exchange.responseBody.withCloseable { it.write(body) }
+        }
+        server.start()
+
+        def yamlFile = Files.writeString(configDir.resolve("packages.yaml"), """
+packages:
+  com.joaquimmnetto.test.yaml:quiettool:
+    versions: ["1.0.0"]
+    variant_binaries:
+      - os: linux
+        arch: x64
+        url: http://127.0.0.1:${server.address.port}/quiettool-%VERSION%-%OS%-%ARCH%.bin
+""")
+
+        def originalOut = System.out
+        def captured = new ByteArrayOutputStream()
+        System.setOut(new PrintStream(captured))
+
+        when:
+        Main.main(["--yaml", yamlFile.toString(), "--local-maven", localRepo.toString()] as String[])
+
+        then:
+        !captured.toString().contains("-> Starting fetch")
+        !captured.toString().contains("-> Compiling")
+
+        def installedDir = localRepo.resolve("com/joaquimmnetto/test/yaml/quiettool/1.0.0")
+        Files.exists(installedDir.resolve("quiettool-1.0.0-linux-x64.jar"))
+
+        cleanup:
+        System.setOut(originalOut)
+        server?.stop(0)
+    }
+
+    def "--verbose logs fine-grained breadcrumbs from every pipeline stage while still publishing successfully"() {
+        given:
+        def server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            byte[] body = "fake binary".bytes
+            exchange.sendResponseHeaders(200, body.length)
+            exchange.responseBody.withCloseable { it.write(body) }
+        }
+        server.start()
+
+        def yamlFile = Files.writeString(configDir.resolve("packages.yaml"), """
+packages:
+  com.joaquimmnetto.test.yaml:verbosetool:
+    versions: ["1.0.0"]
+    variant_binaries:
+      - os: linux
+        arch: x64
+        url: http://127.0.0.1:${server.address.port}/verbosetool-%VERSION%-%OS%-%ARCH%.bin
+""")
+
+        def originalOut = System.out
+        def captured = new ByteArrayOutputStream()
+        System.setOut(new PrintStream(captured))
+
+        when:
+        Main.main(["--yaml", yamlFile.toString(), "--local-maven", localRepo.toString(), "--verbose"] as String[])
+
+        then:
+        def output = captured.toString()
+        // A breadcrumb from each of: PackagesPipeline, FetchVariantBinary, NormalizeArchive,
+        // ScaffoldWrapperProject, CompileAndJarProject, and PublishArtifact.
+        output.contains("-> Starting fetch")
+        output.contains("-> Destination:")
+        output.contains("is not a convertible archive, using as-is")
+        output.contains("-> Generated pom.xml at")
+        output.contains("-> Compiling 1 java source file(s)")
+        output.contains("-> Installing com.joaquimmnetto.test.yaml:verbosetool")
+
+        def installedDir = localRepo.resolve("com/joaquimmnetto/test/yaml/verbosetool/1.0.0")
+        Files.exists(installedDir.resolve("verbosetool-1.0.0-linux-x64.jar"))
+
+        cleanup:
+        System.setOut(originalOut)
+        Logger.configureVerbose(false)
+        server?.stop(0)
+    }
+
+    def "--silent suppresses verbose output too, even when --verbose is also given"() {
+        given:
+        def server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            byte[] body = "fake binary".bytes
+            exchange.sendResponseHeaders(200, body.length)
+            exchange.responseBody.withCloseable { it.write(body) }
+        }
+        server.start()
+
+        def yamlFile = Files.writeString(configDir.resolve("packages.yaml"), """
+packages:
+  com.joaquimmnetto.test.yaml:silentverbosetool:
+    versions: ["1.0.0"]
+    variant_binaries:
+      - os: linux
+        arch: x64
+        url: http://127.0.0.1:${server.address.port}/silentverbosetool-%VERSION%-%OS%-%ARCH%.bin
+""")
+
+        def originalOut = System.out
+        def captured = new ByteArrayOutputStream()
+        System.setOut(new PrintStream(captured))
+
+        when:
+        Main.main(["--yaml", yamlFile.toString(), "--local-maven", localRepo.toString(),
+                   "--silent", "--verbose"] as String[])
+
+        then:
+        captured.toString().isEmpty()
+
+        cleanup:
+        System.setOut(originalOut)
+        Logger.configureSilent(false)
+        Logger.configureVerbose(false)
+        server?.stop(0)
+    }
 }

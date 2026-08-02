@@ -73,4 +73,53 @@ class ResolveGithubVersionsTest extends Specification {
         then:
         resolved.packages[0].versions.isEmpty()
     }
+
+    def "logs and leaves a package with no versions, rather than throwing, when GitHub version discovery fails"() {
+        given:
+        def failingReleaseService = new GithubReleaseService() {
+            @Override
+            List<String> listReleaseVersions(String repo, String token) {
+                throw new IllegalStateException("failed to list releases for ${repo}: HTTP 403")
+            }
+        }
+        def pkg = new PackageDefinition("com.example", "examplecli", [],
+                [new VariantBinary("linux", "x64", null, null, null, "v%VERSION%/examplecli-linux")],
+                "octo-org/example-cli", true)
+        def config = new PackagesConfig([pkg])
+
+        when:
+        def resolved = new ResolveGithubVersions(failingReleaseService).resolve(config)
+
+        then:
+        noExceptionThrown()
+        resolved.packages[0].versions.isEmpty()
+    }
+
+    def "one package's GitHub failure does not stop another package's versions from resolving"() {
+        given:
+        def mixedReleaseService = new GithubReleaseService() {
+            @Override
+            List<String> listReleaseVersions(String repo, String token) {
+                if (repo == "octo-org/broken") {
+                    throw new IllegalStateException("failed to list releases for ${repo}: HTTP 403")
+                }
+                ["1.2.3"]
+            }
+        }
+        def brokenPkg = new PackageDefinition("com.example", "brokentool", [],
+                [new VariantBinary("linux", "x64", null, null, null, "v%VERSION%/brokentool-linux")],
+                "octo-org/broken", true)
+        def workingPkg = new PackageDefinition("com.example", "workingtool", [],
+                [new VariantBinary("linux", "x64", null, null, null, "v%VERSION%/workingtool-linux")],
+                "octo-org/working", true)
+        def config = new PackagesConfig([brokenPkg, workingPkg])
+
+        when:
+        def resolved = new ResolveGithubVersions(mixedReleaseService).resolve(config)
+
+        then:
+        noExceptionThrown()
+        resolved.packages.find { it.artifactId == "brokentool" }.versions.isEmpty()
+        resolved.packages.find { it.artifactId == "workingtool" }.versions == ["1.2.3"]
+    }
 }

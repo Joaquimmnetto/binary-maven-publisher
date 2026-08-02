@@ -3,6 +3,7 @@ package org.example.pipeline
 import org.example.domain.PackageDefinition
 import org.example.domain.PackagesConfig
 import org.example.domain.VariantBinary
+import org.example.logging.Logger
 import org.yaml.snakeyaml.Yaml
 
 import java.nio.file.Files
@@ -15,10 +16,12 @@ import java.nio.file.Path
 class ReadPackagesConfig {
 
     PackagesConfig read(Path yamlFile) {
+        Logger.verbose "Reading packages config from ${yamlFile}"
         Map root = Files.newInputStream(yamlFile).withCloseable { new Yaml().load(it) } as Map
         Map packagesNode = (root?.packages ?: [:]) as Map
         List<PackageDefinition> packages = packagesNode.collect { key, value -> parsePackage(key as String, value as Map) }
         String githubToken = resolveGithubToken(root?.github as Map)
+        Logger.verbose "Parsed ${packages.size()} package definition(s); GitHub token: ${githubToken ? 'configured' : 'none'}"
         new PackagesConfig(packages, githubToken)
     }
 

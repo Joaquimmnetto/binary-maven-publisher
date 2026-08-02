@@ -17,6 +17,10 @@ class TaggedLogger {
         Logger.info("[${tag}] ${message}")
     }
 
+    void verbose(String message) {
+        Logger.verbose("[${tag}] ${message}")
+    }
+
     void error(String message) {
         Logger.error("[${tag}] ${message}")
     }

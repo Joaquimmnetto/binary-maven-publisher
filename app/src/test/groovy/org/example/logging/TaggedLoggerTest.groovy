@@ -23,6 +23,7 @@ class TaggedLoggerTest extends Specification {
         System.setErr(originalErr)
         Logger.configureSilent(false)
         Logger.configureTimestamps(false)
+        Logger.configureVerbose(false)
     }
 
     def "info prints the tag in brackets before the message"() {
@@ -75,5 +76,24 @@ class TaggedLoggerTest extends Specification {
         def line = out.toString().trim()
         line =~ ISO_TIMESTAMP_PREFIX
         line.endsWith("[nodejs] hello")
+    }
+
+    def "verbose prints the tag in brackets before the message, once enabled"() {
+        given:
+        Logger.configureVerbose(true)
+
+        when:
+        Logger.withTag("nodejs").verbose("details")
+
+        then:
+        out.toString().trim() == "[nodejs] details"
+    }
+
+    def "verbose is suppressed by default, same as the untagged logger"() {
+        when:
+        Logger.withTag("nodejs").verbose("details")
+
+        then:
+        out.toString().isEmpty()
     }
 }

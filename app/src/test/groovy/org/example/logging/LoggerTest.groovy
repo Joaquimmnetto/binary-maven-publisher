@@ -23,6 +23,7 @@ class LoggerTest extends Specification {
         System.setErr(originalErr)
         Logger.configureSilent(false)
         Logger.configureTimestamps(false)
+        Logger.configureVerbose(false)
     }
 
     def "info writes to stdout, not stderr, when not silent"() {
@@ -100,5 +101,54 @@ class LoggerTest extends Specification {
     def "withTag returns a TaggedLogger"() {
         expect:
         Logger.withTag("nodejs") instanceof TaggedLogger
+    }
+
+    def "verbose is suppressed by default, even when not silent"() {
+        given:
+        Logger.configureSilent(false)
+
+        when:
+        Logger.verbose("details")
+
+        then:
+        out.toString().isEmpty()
+    }
+
+    def "verbose writes to stdout once enabled"() {
+        given:
+        Logger.configureVerbose(true)
+
+        when:
+        Logger.verbose("details")
+
+        then:
+        out.toString().contains("details")
+        err.toString().isEmpty()
+    }
+
+    def "verbose is suppressed when silent, even if enabled"() {
+        given:
+        Logger.configureVerbose(true)
+        Logger.configureSilent(true)
+
+        when:
+        Logger.verbose("details")
+
+        then:
+        out.toString().isEmpty()
+    }
+
+    def "verbose is prefixed with an ISO timestamp when enabled"() {
+        given:
+        Logger.configureVerbose(true)
+        Logger.configureTimestamps(true)
+
+        when:
+        Logger.verbose("details")
+
+        then:
+        def line = out.toString().trim()
+        line =~ ISO_TIMESTAMP_PREFIX
+        line.endsWith("details")
     }
 }

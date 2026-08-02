@@ -50,6 +50,7 @@ class FetchVariantBinary {
             return null
         }
         logger.info "-> Using local binary for ${classifier}:${item.version} at ${binaryPath}"
+        logger.verbose "-> ${binaryPath} is ${Files.size(binaryPath)} byte(s)"
         new ResolvedPackageBinary(binaryPath, item.group, item.artifactId, item.version, classifier)
     }
 
@@ -59,7 +60,9 @@ class FetchVariantBinary {
         Path destination = downloadDir.resolve(item.artifactId).resolve(item.version).resolve(classifier).resolve(fileName(url))
 
         logger.info "-> Downloading ${classifier}:${item.version} from ${url}"
+        logger.verbose "-> Destination: ${destination}"
         Path binaryPath = downloadService.download(url, destination)
+        logger.verbose "-> Downloaded ${Files.size(binaryPath)} byte(s) to ${binaryPath}"
         new ResolvedPackageBinary(binaryPath, item.group, item.artifactId, item.version, classifier)
     }
 
@@ -69,7 +72,9 @@ class FetchVariantBinary {
         Path destination = downloadDir.resolve(item.artifactId).resolve(item.version).resolve(classifier).resolve(asset.assetName)
 
         logger.info "-> Downloading ${classifier}:${item.version} from GitHub release ${item.githubRepo}@${asset.tag}"
+        logger.verbose "-> Asset: ${asset.assetName}, destination: ${destination}"
         Path binaryPath = githubReleaseService.downloadAsset(item.githubRepo, asset, destination, item.githubToken)
+        logger.verbose "-> Downloaded ${Files.size(binaryPath)} byte(s) to ${binaryPath}"
         new ResolvedPackageBinary(binaryPath, item.group, item.artifactId, item.version, classifier)
     }
 

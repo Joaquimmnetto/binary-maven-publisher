@@ -6,6 +6,7 @@ import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
 import org.apache.commons.compress.compressors.xz.XZCompressorInputStream
 import org.example.domain.ResolvedPackageBinary
+import org.example.logging.Logger
 import org.tukaani.xz.XZInputStream
 
 import java.nio.file.Files
@@ -34,10 +35,13 @@ class NormalizeArchive {
 
     /** Converts {@code resolved}'s binary in place if it's a convertible archive; passes it through otherwise. */
     ResolvedPackageBinary normalize(ResolvedPackageBinary resolved) {
+        def logger = Logger.withTag("${resolved.group}:${resolved.artifactId}:${resolved.classifier}")
         if (!isConvertibleArchive(resolved.binaryPath)) {
+            logger.verbose "-> ${resolved.binaryPath} is not a convertible archive, using as-is"
             return resolved
         }
         Path destination = resolved.binaryPath.resolveSibling("${resolved.binaryPath.fileName}.zip")
+        logger.verbose "-> Converting archive ${resolved.binaryPath} to ${destination}"
         convertToZip(resolved.binaryPath, destination)
         resolved.withBinaryPath(destination)
     }

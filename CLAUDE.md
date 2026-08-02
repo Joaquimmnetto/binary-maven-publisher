@@ -18,10 +18,11 @@ Single-module Gradle project (`app`), source written in Groovy targeting the Jav
 - Compile only: `./gradlew compileGroovy`
 - Run all tests: `./gradlew test`
 - Run a single test class: `./gradlew test --tests "org.example.cli.AppTest"`
-- Run the CLI: `./gradlew run --args="--yaml <packages-file> [--local-maven <local-maven-repo-path>] [--silent] [--timestamp]"`
+- Run the CLI: `./gradlew run --args="--yaml <packages-file> [--local-maven <local-maven-repo-path>] [--silent] [--timestamp] [--verbose]"`
   (`application.mainClass` in `build.gradle` points at `org.example.cli.Main`
   (`app/src/main/groovy/org/example/cli/Main.groovy`), the real entry point). `--yaml` is required;
-  `--local-maven`, `--silent`, and `--timestamp` are optional and all flags can appear in any order.
+  `--local-maven`, `--silent`, `--timestamp`, and `--verbose` are optional and all flags can appear
+  in any order.
 
 ⚠️ Running `Main` without `--local-maven` installs every built jar+pom into the **real local Maven
 repository (`~/.m2/repository`)** on whatever machine runs it, and generates project/download
@@ -78,9 +79,10 @@ Source is split into four packages under `org.example`, mirrored by the test tre
   (`normalize`, see below) visible that used to be buried as a side-effect inside a bigger method.
 
 `Main.groovy` is CLI glue only: a small hand-rolled parser (`parseOptions`) turns `args` into a
-`--flag -> value` map. `--yaml` and `--local-maven` take a following value; `--silent` and
-`--timestamp` are boolean (presence alone sets them, no value consumed) and feed straight into
-`Logger.configureSilent(...)`/`Logger.configureTimestamps(...)` before anything else runs. Any other
+`--flag -> value` map. `--yaml` and `--local-maven` take a following value; `--silent`,
+`--timestamp`, and `--verbose` are boolean (presence alone sets them, no value consumed) and feed
+straight into `Logger.configureSilent(...)`/`Logger.configureTimestamps(...)`/
+`Logger.configureVerbose(...)` before anything else runs. Any other
 flag, or a value-flag missing its value, exits with an error. `Main` then reads the config itself —
 `new ReadPackagesConfig().read(yamlFile)` — and hands the resulting `PackagesConfig` to `new
 PackagesPipeline(stagingDir, downloadDir, localRepoOverride).publishAll(config)` — see below for what
@@ -96,6 +98,15 @@ Keep `Main` limited to argument parsing/validation and delegation — put orches
 own entry point, `publishAll(PackagesConfig)`, first resolves any GitHub-discovered versions, then
 expands the result into `WorkItem`s and runs each one through `publishOne`: fetch → normalize →
 scaffold → compile → publishLocal, stopping early (skipping just that item) if `fetch` returns `null`.
+
+One item's failure must never take down the whole run — a bad URL, a rate-limited GitHub API call,
+or any other exception from any of those five stage calls is caught in `publishOne`, logged via
+`logger.error`, and only that item is skipped; every other work item is unaffected. The same
+principle applies one stage earlier: `ResolveGithubVersions.resolvePackage` catches a
+`GithubReleaseService.listReleaseVersions` failure per *package* (not per work item, since it runs
+before expansion) and falls back to that package's original, empty versions list on failure —
+which `ExpandPackageVariants` already skips (logged) rather than failing the run — so one repo's
+GitHub API problem doesn't block version discovery for every other package.
 
 1. **`ReadPackagesConfig.read(Path) -> PackagesConfig`** — reads the `packages:` map and the
    top-level `github:` section of the YAML file (via SnakeYAML). `publish_repositories` isn't
@@ -139,9 +150,12 @@ scaffold → compile → publishLocal, stopping early (skipping just that item) 
    old `PackageResolutionService`, merged with what used to be a separately-orchestrated
    `BinaryDownloadService` call. For a `path:` variant it substitutes placeholders and uses the file
    directly if it exists on disk (returns `null`, logged, if it doesn't); for a `url:` variant it
-   downloads via `BinaryDownloadService` (`java.net.http.HttpClient`) into a destination scoped by
-   artifactId/version/classifier; for a `github_release:` variant it resolves the tag/asset name via
-   `VariantBinary.resolveGithubAsset(version)` and downloads it via `GithubReleaseService.downloadAsset`
+   downloads via `BinaryDownloadService` (`java.net.http.HttpClient`, following redirects — plenty
+   of real sources, e.g. a GitHub release asset referenced by a plain `url:` rather than
+   `github_release:`, answer with a 302 to a signed URL on a different host, not the file itself)
+   into a destination scoped by artifactId/version/classifier; for a `github_release:` variant it
+   resolves the tag/asset name via `VariantBinary.resolveGithubAsset(version)` and downloads it via
+   `GithubReleaseService.downloadAsset`
    (using the work item's `githubRepo`/`githubToken`) into the same artifactId/version/classifier
    destination shape, named after the asset instead of a URL's last path segment. Produces a
    `ResolvedPackageBinary` (binaryPath, group, artifactId, version, classifier) — every variant of the
@@ -297,6 +311,12 @@ test.
   `os-maven-plugin` / `com.google.osdetector` convention) rather than to any templating in the
   package key. The `packages:` and top-level `github:` sections are parsed by `ReadPackagesConfig`;
   `publish_repositories` is not modeled yet.
+- `packages.yaml` is the same shape as `sample_files.yaml`, but every URL/repo in it was verified
+  (as of the date it was last updated — see its own comments) to actually resolve: real Node.js/
+  .NET SDK/Ruby/`python-build-standalone` download URLs plus a real public GitHub repo
+  (`larusso/unity-version-manager`) for the `github_release`/`from_github` example. Runnable as-is
+  via `./gradlew run --args="--yaml packages.yaml --local-maven <path>"` — unlike `sample_files.yaml`,
+  which is illustrative only and not meant to be run directly.
 - `Sample.groovy` (`app/src/main/groovy/org/example/Sample.groovy`, no subpackage) is scratch/WIP code
   referencing a `NodeJarResource` class that does not exist anywhere in the codebase. It compiles
   (Groovy resolves unknown symbols lazily) but would throw at runtime if invoked — treat it as
@@ -305,34 +325,45 @@ test.
 ## Logging
 
 `org.example.logging.Logger` is a minimal, dependency-free stdout/stderr logger — no SLF4J/Log4j, per
-an explicit decision to keep this small. It's a static utility (`Logger.info(msg)`, `Logger.error(msg)`,
-`Logger.configureSilent(boolean)`, `Logger.configureTimestamps(boolean)`) rather than an injected
-collaborator, specifically so that deeply nested call sites — including the anonymous
-`RepositoryListener`/`TransferListener` inner classes in `PublishArtifact`, which are built by
-`protected static` factory methods with no instance to inject into — can log without threading a
-`Logger` instance through every constructor.
+an explicit decision to keep this small. It's a static utility (`Logger.info(msg)`, `Logger.verbose(msg)`,
+`Logger.error(msg)`, `Logger.configureSilent(boolean)`, `Logger.configureTimestamps(boolean)`,
+`Logger.configureVerbose(boolean)`) rather than an injected collaborator, specifically so that deeply
+nested call sites — including the anonymous `RepositoryListener`/`TransferListener` inner classes in
+`PublishArtifact`, which are built by `protected static` factory methods with no instance to inject
+into — can log without threading a `Logger` instance through every constructor.
 
 - `Logger.info` is suppressed when silenced; `Logger.error` always writes to stderr regardless of the
   silent flag — `--silent` only quiets non-error output, per the CLI contract.
+- `Logger.verbose` (`--verbose`) is additional, finer-grained detail below info level — every major
+  operation each pipeline stage performs, not just the skip/failure/success cases info-level logging
+  already covers. It's still subject to `--silent`, the same as info: silent's contract is "quiet all
+  non-error output," not "quiet most of it," so `--silent --verbose` together log nothing but errors,
+  same as `--silent` alone (see `AppTest`'s test for this exact combination).
 - `Logger.configureTimestamps(true)` prefixes every line (info and error alike) with the current
   `Instant.now()` (ISO-8601, UTC), one timestamp per `println` call — so on a multi-line log burst
   each line gets its own timestamp, not one shared for the batch.
 - **`TaggedLogger`** (`Logger.withTag(String tag)`) wraps a tag in `[brackets]` between the timestamp
-  and the message: `<timestamp> [tag] message`. It's a thin wrapper — `TaggedLogger.info`/`.error`
-  just prepend `"[${tag}] "` to the message and delegate to the static `Logger`, so it inherits
-  silent/timestamp behavior automatically rather than duplicating it. Every package-processing log
-  line is tagged, created fresh per package/variant rather than cached: `ResolveGithubVersions`,
-  `ExpandPackageVariants`, and `FetchVariantBinary` all tag with `group:artifactId` (one tag per
-  config entry, shared across that package's versions/variants, since resolve/expand/fetch-level
-  messages aren't variant-specific until a classifier is picked); `PublishArtifact` (via a `tag`
-  parameter threaded into
-  `repositoryListener`/`transferListener`) tags with `group:artifactId:classifier` since each
-  `publish()`/`publishLocal()` call handles exactly one resolved variant.
+  and the message: `<timestamp> [tag] message`. It's a thin wrapper — `TaggedLogger.info`/`.verbose`/
+  `.error` just prepend `"[${tag}] "` to the message and delegate to the static `Logger`, so it
+  inherits silent/timestamp/verbose behavior automatically rather than duplicating it. Every
+  package-processing log line is tagged, created fresh per package/variant rather than cached:
+  `ResolveGithubVersions`, `ExpandPackageVariants`, and `FetchVariantBinary` all tag with
+  `group:artifactId` (one tag per config entry, shared across that package's versions/variants,
+  since resolve/expand/fetch-level messages aren't variant-specific until a classifier is picked);
+  `NormalizeArchive`, `ScaffoldWrapperProject`, `CompileAndJarProject`, and `PublishArtifact` (via a
+  `tag` parameter threaded into `repositoryListener`/`transferListener`) all tag with
+  `group:artifactId:classifier` since each of their calls handles exactly one resolved/scaffolded
+  variant — built locally from the domain object's own fields rather than received as a parameter,
+  the same way `PublishArtifact` already did before `--verbose` existed. `PackagesPipeline.publishOne`
+  builds one more such tagged logger per work item, logging a breadcrumb before each stage call
+  (`-> Starting fetch`, `-> Starting normalize`, ...) so `--verbose` output shows *where in the
+  pipeline* a given item currently is without cross-referencing every stage's own log lines.
 
-Both `silent` and `timestamps` are process-wide static state on `Logger`. Tests that flip either via
-`configureSilent(true)`/`configureTimestamps(true)` must reset them in a `cleanup:` block (see
-`LoggerTest`, `TaggedLoggerTest`, and `AppTest`'s `--silent`/`--timestamp` tests) — forgetting to would
-leak the setting into whichever spec runs next in the same JVM.
+Both `silent`, `timestamps`, and `verboseEnabled` are process-wide static state on `Logger`. Tests
+that flip any of them via `configureSilent(true)`/`configureTimestamps(true)`/`configureVerbose(true)`
+must reset them in a `cleanup:` block (see `LoggerTest`, `TaggedLoggerTest`, and `AppTest`'s
+`--silent`/`--timestamp`/`--verbose` tests) — forgetting to would leak the setting into whichever
+spec runs next in the same JVM.
 
 ## Consumer tests (`org.example.consumer`)
 

@@ -2,6 +2,8 @@ package org.example.pipeline
 
 import org.example.domain.BuiltJar
 import org.example.domain.ScaffoldedProject
+import org.example.logging.Logger
+import org.example.logging.TaggedLogger
 
 import javax.tools.Diagnostic
 import javax.tools.DiagnosticCollector
@@ -40,24 +42,28 @@ class CompileAndJarProject {
         Path projectRoot = project.projectDir
         Path target = projectRoot.resolve("target")
         Path classesDir = target.resolve("classes")
+        TaggedLogger logger = Logger.withTag("${project.group}:${project.artifactId}:${project.classifier}")
 
         deleteRecursively(classesDir)
         Files.createDirectories(classesDir)
 
-        compileSources(projectRoot.resolve("src").resolve("main").resolve("java"), classesDir)
+        compileSources(projectRoot.resolve("src").resolve("main").resolve("java"), classesDir, logger)
         copyResources(projectRoot.resolve("src").resolve("main").resolve("resources"), classesDir)
 
         // target/ is ours to manage: drop stale jars so an older build cannot be picked up.
         Files.list(target).withCloseable { Stream<Path> entries ->
-            entries.filter { it.fileName.toString().endsWith(".jar") }.forEach { Files.delete(it) }
+            entries.filter { it.fileName.toString().endsWith(".jar") }.forEach {
+                logger.verbose "-> Removing stale jar ${it}"
+                Files.delete(it)
+            }
         }
 
         Path jar = target.resolve("${project.stagingName}-${project.version}.jar")
-        writeJar(classesDir, jar)
+        writeJar(classesDir, jar, logger)
         BuiltJar.from(project, jar)
     }
 
-    protected static void compileSources(Path sourceDir, Path classesDir) {
+    protected static void compileSources(Path sourceDir, Path classesDir, TaggedLogger logger) {
         def compiler = ToolProvider.systemJavaCompiler
         if (compiler == null) {
             throw new IllegalStateException("no java compiler available — run this tool on a JDK, not a JRE")
@@ -75,6 +81,7 @@ class CompileAndJarProject {
         if (sources.isEmpty()) {
             throw new IllegalStateException("no java sources found under $sourceDir")
         }
+        logger.verbose "-> Compiling ${sources.size()} java source file(s) from ${sourceDir}"
 
         def diagnostics = new DiagnosticCollector<JavaFileObject>()
         compiler.getStandardFileManager(diagnostics, null, null).withCloseable { fileManager ->
@@ -103,7 +110,8 @@ class CompileAndJarProject {
         }
     }
 
-    protected static void writeJar(Path classesDir, Path jar) {
+    protected static void writeJar(Path classesDir, Path jar, TaggedLogger logger) {
+        logger.verbose "-> Writing jar to ${jar}"
         def manifest = new Manifest()
         manifest.mainAttributes.put(Attributes.Name.MANIFEST_VERSION, "1.0")
         // No Main-Class: the generated wrapper is a library for its consumer to call, not a CLI.

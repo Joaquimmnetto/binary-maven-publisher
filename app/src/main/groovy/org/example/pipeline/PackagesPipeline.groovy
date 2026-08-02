@@ -2,6 +2,7 @@ package org.example.pipeline
 
 import org.example.domain.PackagesConfig
 import org.example.domain.WorkItem
+import org.example.logging.Logger
 
 import java.nio.file.Path
 
@@ -40,17 +41,34 @@ class PackagesPipeline {
     void publishAll(PackagesConfig config) {
         def resolvedConfig = resolveGithubVersionsStage.resolve(config)
         def workItems = expandStage.expand(resolvedConfig)
+        Logger.verbose "Expanded ${workItems.size()} work item(s)"
         workItems.each { publishOne(it) }
     }
 
+    /**
+     * One item's failure (a download error, a compile error, ...) must not abort the rest of the
+     * run — every stage call here is wrapped so an exception is logged and this item is skipped,
+     * leaving every other work item unaffected.
+     */
     private void publishOne(WorkItem item) {
-        def resolved = fetchStage.fetch(item)
-        if (resolved == null) {
-            return
+        def logger = Logger.withTag("${item.group}:${item.artifactId}:${item.variant.classifier()}")
+        try {
+            logger.verbose "-> Starting fetch (${item.version})"
+            def resolved = fetchStage.fetch(item)
+            if (resolved == null) {
+                logger.verbose "-> Fetch returned nothing, skipping this item"
+                return
+            }
+            logger.verbose "-> Starting normalize"
+            def normalized = normalizeStage.normalize(resolved)
+            logger.verbose "-> Starting scaffold"
+            def project = scaffoldStage.scaffold(normalized)
+            logger.verbose "-> Starting compile"
+            def jar = compileStage.compile(project)
+            logger.verbose "-> Starting publish"
+            publishStage.publishLocal(jar)
+        } catch (Exception e) {
+            logger.error "-> Failed to process ${item.version}: ${e.class.simpleName}: ${e.message}"
         }
-        def normalized = normalizeStage.normalize(resolved)
-        def project = scaffoldStage.scaffold(normalized)
-        def jar = compileStage.compile(project)
-        publishStage.publishLocal(jar)
     }
 }
