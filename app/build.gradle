@@ -34,6 +34,12 @@ dependencies {
     // Resolver logs through SLF4J; without a binding it stays silent. Must be 1.7.x to
     // match the slf4j-api the resolver brings in.
     runtimeOnly 'org.slf4j:slf4j-simple:1.7.36'
+    // Reads tar and 7z archives so they can be converted to zip before bundling (see
+    // ArchiveConversionService). commons-compress delegates .tar.xz and LZMA/LZMA2-compressed
+    // .7z entries to org.tukaani:xz at runtime; declared directly since it's a real dependency,
+    // not just a transitive implementation detail.
+    implementation 'org.apache.commons:commons-compress:1.28.0'
+    implementation 'org.tukaani:xz:1.12'
 
     // Use the awesome Spock testing and specification framework even with Java
     testImplementation libs.spock.core
