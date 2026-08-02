@@ -1,0 +1,64 @@
+package org.example.cli
+
+import org.example.logging.Logger
+import org.example.service.PackagesPublishingService
+
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
+
+class Main {
+
+    private static final String SILENT_FLAG = "--silent"
+    private static final String TIMESTAMP_FLAG = "--timestamp"
+    private static final List<String> BOOLEAN_FLAGS = [SILENT_FLAG, TIMESTAMP_FLAG]
+    private static final List<String> VALUE_FLAGS = ["--yaml", "--local-maven"]
+
+    static void main(String[] args) {
+        Map<String, String> options = parseOptions(args)
+        Logger.configureSilent(options.containsKey(SILENT_FLAG))
+        Logger.configureTimestamps(options.containsKey(TIMESTAMP_FLAG))
+
+        String yamlArg = options["--yaml"]
+        if (!yamlArg) {
+            Logger.error "Usage: groovy Main.groovy --yaml <packages-file> [--local-maven <local-maven-repo-path>] [--silent] [--timestamp]"
+            System.exit(1)
+        }
+
+        Path yamlFile = Path.of(yamlArg)
+        if (!Files.exists(yamlFile)) {
+            Logger.error "Error: YAML file not found at -> ${yamlFile}"
+            System.exit(1)
+        }
+
+        String localMavenArg = options["--local-maven"]
+        Path localRepoOverride = localMavenArg ? Path.of(localMavenArg) : null
+
+        new PackagesPublishingService(Paths.get("testprojects"), Paths.get("downloads"), localRepoOverride)
+                .publishAll(yamlFile)
+    }
+
+    private static Map<String, String> parseOptions(String[] args) {
+        Map<String, String> options = [:]
+        int i = 0
+        while (i < args.length) {
+            String flag = args[i]
+            if (flag in BOOLEAN_FLAGS) {
+                options[flag] = "true"
+                i += 1
+                continue
+            }
+            if (!(flag in VALUE_FLAGS)) {
+                Logger.error "Error: unknown option ${flag}"
+                System.exit(1)
+            }
+            if (i + 1 >= args.length) {
+                Logger.error "Error: missing value for option ${flag}"
+                System.exit(1)
+            }
+            options[flag] = args[i + 1]
+            i += 2
+        }
+        return options
+    }
+}

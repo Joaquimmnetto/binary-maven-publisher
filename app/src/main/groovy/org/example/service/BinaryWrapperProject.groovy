@@ -1,4 +1,4 @@
-package org.example
+package org.example.service
 
 import org.apache.maven.model.Build
 import org.apache.maven.model.Model
@@ -14,7 +14,10 @@ import java.util.zip.ZipOutputStream
 
 class BinaryWrapperProject {
     String group
+    /** Filesystem-unique project name — used for the source dir, resource key, and generated wrapper class. */
     String name
+    /** The real Maven artifactId this project is published under — may differ from {@code name}. */
+    String artifactId
     String version
     final Map<String, Path> resources = new HashMap<>()
 
@@ -27,6 +30,10 @@ class BinaryWrapperProject {
         Files.createDirectories(destination.parent)
         if(Files.isDirectory(resourcePath)) {
             createZip(resourcePath, destination)
+        } else if (ArchiveConversionService.isConvertibleArchive(resourcePath)) {
+            // tar.gz/tar.xz/7z aren't zip-format bytes, so BinaryWrapperMain.java's
+            // zip-magic-number check wouldn't recognize them — convert to a real zip instead.
+            new ArchiveConversionService().convertToZip(resourcePath, destination)
         } else {
             Files.copy(resourcePath, destination, StandardCopyOption.REPLACE_EXISTING)
             destination.toFile().setExecutable(true)
@@ -37,7 +44,7 @@ class BinaryWrapperProject {
         def model = new Model()
         model.modelVersion = "4.0.0"
         model.groupId = group
-        model.artifactId = name
+        model.artifactId = artifactId
         model.version = version
         model.packaging = "jar"
         model.name = "Executable Resource Wrapper"

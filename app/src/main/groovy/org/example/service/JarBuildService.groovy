@@ -1,4 +1,4 @@
-package org.example
+package org.example.service
 
 import javax.tools.Diagnostic
 import javax.tools.DiagnosticCollector
@@ -19,9 +19,9 @@ import java.util.stream.Stream
 /**
  * Builds a generated wrapper project using only the JDK's own compiler and jar writer,
  * so the tool never depends on a Maven installation. Layout conventions match Maven's
- * so that {@link Maven} can publish what is produced here.
+ * so that {@link MavenPublishingService} can publish what is produced here.
  */
-class JDK {
+class JarBuildService {
 
     /** Bytecode level of the generated wrapper — matches the JDK this tool is built against. */
     protected static final String JAVA_RELEASE = "17"
@@ -29,19 +29,13 @@ class JDK {
     /** Any fixed date above the zip format's 1980 floor; keeps jar entries reproducible. */
     protected static final LocalDateTime JAR_ENTRY_TIME = LocalDateTime.of(1980, 2, 1, 0, 0)
 
-    final Path projectRoot
-
-    JDK(Path projectRoot) {
-        this.projectRoot = projectRoot
-    }
-
     /**
      * Compiles the generated project and packages it as target/<artifactId>-<version>.jar,
      * the same path 'mvn package' would produce.
      *
-     * @return the jar that was written, ready to hand to Maven for publishing
+     * @return the jar that was written, ready to hand to MavenPublishingService for publishing
      */
-    Path buildJar(String artifactId, String version) {
+    Path buildJar(Path projectRoot, String artifactId, String version) {
         def target = projectRoot.resolve("target")
         def classesDir = target.resolve("classes")
 

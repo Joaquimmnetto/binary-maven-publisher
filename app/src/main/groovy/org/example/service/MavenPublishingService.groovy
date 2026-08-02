@@ -1,4 +1,7 @@
-package org.example
+package org.example.service
+
+import org.example.logging.Logger
+import org.example.logging.TaggedLogger
 
 import groovy.xml.XmlSlurper
 import org.apache.maven.repository.internal.MavenRepositorySystemUtils
@@ -23,32 +26,35 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 
-class Maven {
+/**
+ * Publishes a jar+pom to a local (and optionally remote) Maven repository using the Maven
+ * Resolver (Aether) libraries directly — no Maven installation required.
+ */
+class MavenPublishingService {
 
-    private final Path pomXml
-    private final Path jar
     private final Path localRepoOverride
 
-    Maven(Path pomXml, Path jar, Path localRepoOverride = null) {
-        this.pomXml = pomXml
-        this.jar = jar
+    MavenPublishingService(Path localRepoOverride = null) {
         this.localRepoOverride = localRepoOverride
     }
 
-    Path requireFile(Path path) {
+    private static Path requireFile(Path path) {
         if(!Files.exists(path) && !Files.isDirectory(path)) {
             throw new IllegalStateException("Could not find file $path")
         }
         return path
     }
 
-    void publishLocal(String groupId, String artifactId, String version) {
-        publish(groupId, artifactId, version, null, null, null)
+    void publishLocal(Path pomXml, Path jar, String groupId, String artifactId, String version,
+                       String classifier = null) {
+        publish(pomXml, jar, groupId, artifactId, version, classifier, null, null, null)
     }
 
-    void publish(String groupId, String artifactId, String version, String remoteMaven, String username, String password) {
+    void publish(Path pomXml, Path jar, String groupId, String artifactId, String version, String classifier,
+                 String remoteMaven, String username, String password) {
         def pom = requireFile(pomXml)
-        def jar = requireFile(jar)
+        def jarFile = requireFile(jar)
+        TaggedLogger logger = Logger.withTag(classifier ? "${groupId}:${artifactId}:${classifier}" : "${groupId}:${artifactId}")
 
         // 1. Initialize Maven Resolver System. It owns connection pools and file locks,
         // so it has to be shut down again once we are done with it.
@@ -57,13 +63,14 @@ class Maven {
             DefaultRepositorySystemSession session = MavenRepositorySystemUtils.newSession()
             session.setLocalRepositoryManager(repoSystem.newLocalRepositoryManager(
                     session, new LocalRepository(localRepositoryPath().toString())))
-            session.setRepositoryListener(repositoryListener())
-            session.setTransferListener(transferListener())
+            session.setRepositoryListener(repositoryListener(logger))
+            session.setTransferListener(transferListener(logger))
 
-            // 2. Define Artifacts (JAR and your existing POM)
+            // 2. Define Artifacts (JAR and your existing POM). The classifier applies only to the
+            // jar — the POM describes the groupId:artifactId:version as a whole, not one variant.
             // Aether artifacts are immutable: setFile() returns a new instance, so keep the result.
-            Artifact jarArtifact = new DefaultArtifact(groupId, artifactId, null, "jar", version)
-                    .setFile(jar.toAbsolutePath().toFile())
+            Artifact jarArtifact = new DefaultArtifact(groupId, artifactId, classifier, "jar", version)
+                    .setFile(jarFile.toAbsolutePath().toFile())
 
             Artifact pomArtifact = new DefaultArtifact(groupId, artifactId, null, "pom", version)
                     .setFile(pom.toAbsolutePath().toFile())
@@ -133,34 +140,34 @@ class Maven {
         return userHome.resolve(".m2").resolve("repository")
     }
 
-    protected static RepositoryListener repositoryListener() {
+    protected static RepositoryListener repositoryListener(TaggedLogger logger) {
         new AbstractRepositoryListener() {
             @Override
             void artifactInstalled(RepositoryEvent event) {
-                println "installed ${event.artifact} to ${event.file}"
+                logger.info "installed ${event.artifact} to ${event.file}"
             }
 
             @Override
             void artifactDeployed(RepositoryEvent event) {
-                println "deployed ${event.artifact} to ${event.repository}"
+                logger.info "deployed ${event.artifact} to ${event.repository}"
             }
         }
     }
 
-    protected static TransferListener transferListener() {
+    protected static TransferListener transferListener(TaggedLogger logger) {
         new AbstractTransferListener() {
             @Override
             void transferFailed(TransferEvent event) {
                 // Only uploads are worth reporting: before deploying metadata the resolver
                 // tries to fetch the existing copy, and that miss is normal for a new artifact.
                 if (event.requestType == TransferEvent.RequestType.PUT) {
-                    System.err.println "failed to upload ${event.resource.resourceName}: ${event.exception?.message}"
+                    logger.error "failed to upload ${event.resource.resourceName}: ${event.exception?.message}"
                 }
             }
 
             @Override
             void transferCorrupted(TransferEvent event) {
-                System.err.println "corrupted transfer of ${event.resource.resourceName}: ${event.exception?.message}"
+                logger.error "corrupted transfer of ${event.resource.resourceName}: ${event.exception?.message}"
             }
         }
     }

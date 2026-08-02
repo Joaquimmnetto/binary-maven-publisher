@@ -1,0 +1,60 @@
+---
+publish_repositories: #Target repository: there stuff is published into.
+  # Should be able to read from environment as well, based on the given repository name.
+  # For the example bellow it would be ATLAS_MAVEN_USER/PASSWORD, for instance. If empty, publishes to local maven.
+  #Custom Local maven should be used for tests.
+  atlas_maven:
+    url: https://wooga.jfrog.io/wooga/...
+    username:
+    password:
+
+github: #Github credentials for github integration. Also should be able to read from the environment GITHUB_USER/TOKEN or GH_USER/TOKEN
+  username:
+  token:
+
+packages: #Packages to be created and uploaded
+  com.joaquimmnetto.binaries:nodejs:
+    versions: [22.14.0, 24.2.0] #Versions to be searched for and published.
+    variant_binaries:
+    # The package key is a plain group:artifactId — no %OS%/%ARCH% placeholders in the artifactId
+    # itself. Each variant's os/arch/release instead becomes its Maven *classifier*
+    # (<os>-<arch>[-<release>]), published alongside the plain artifactId, matching the
+    # os-maven-plugin (https://github.com/trustin/os-maven-plugin) / com.google.osdetector
+    # (https://github.com/google/osdetector-gradle-plugin) classifier convention.
+    # Each variant needs either `url:` (downloaded) or `path:` (used as-is from a local file) — not both.
+    - os: linux
+      arch: x64
+      url: https://nodejs.org/dist/%VERSION%/node-%VERSION%-linux-x64.tar.xz
+    - os: windows
+      arch: x64
+      url: https://nodejs.org/dist/%VERSION%/node-%VERSION%-win-x64.zip
+    - os: macos
+      arch: arm64
+      url: https://nodejs.org/dist/%VERSION%/node-%VERSION%-darwin-arm64.tar.gz
+  com.joaquimmnetto.binaries:python: #CLAUDE: do the same here for python as its done for node.
+
+  com.joaquimmnetto.binaries:ruby: #CLAUDE: do the same here for ruby as its done for node.
+
+  com.joaquimmnetto.binaries:dotnet: #CLAUDE: do the same here for dotnet as its done for node.
+
+  com.joaquimmnetto.binaries:uvm: #Github integration example.
+  # The idea here is to be able to use github as a download source more easily,
+  # and to be able to download from private github repositories for corporate ends.
+    github: wooga/unity-version-manager
+    versions:
+      from_github: true
+    variant_binaries:
+      - os: linux
+        arch: x64
+        release: musl
+        github_release: v%VERSION%/uvm-x86_64-unknown-linux-musl
+      - os: windows
+        arch: x64
+        github_release: v%VERSION%/uvm-x86_64-pc-windows-msvc.exe
+      - os: macos
+        arch: arm64
+        github_release: v%VERSION%/uvm-aarch64-apple-darwin
+
+
+
+

@@ -34,6 +34,9 @@ dependencies {
     // Resolver logs through SLF4J; without a binding it stays silent. Must be 1.7.x to
     // match the slf4j-api the resolver brings in.
     runtimeOnly 'org.slf4j:slf4j-simple:1.7.36'
+    // Parses the declarative packages YAML config (see sample_files.yaml). Already pulled in
+    // transitively by maven-resolver-provider; declared directly since we call it ourselves.
+    implementation 'org.yaml:snakeyaml:2.4'
     // Reads tar and 7z archives so they can be converted to zip before bundling (see
     // ArchiveConversionService). commons-compress delegates .tar.xz and LZMA/LZMA2-compressed
     // .7z entries to org.tukaani:xz at runtime; declared directly since it's a real dependency,
@@ -57,7 +60,7 @@ java {
 
 application {
     // Define the main class for the application.
-    mainClass = 'org.example.Main'
+    mainClass = 'org.example.cli.Main'
 }
 
 tasks.named('test') {
