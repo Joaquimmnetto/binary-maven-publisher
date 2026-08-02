@@ -23,9 +23,16 @@ class ResolvedPackageBinary {
         this.classifier = classifier
     }
 
-    /** A filesystem-unique name for this exact variant — distinct from the plain Maven artifactId. */
+    /**
+     * A filesystem-unique name for this exact variant — distinct from the plain Maven artifactId.
+     * Includes the version, not just artifactId/classifier: two versions of the same
+     * artifactId/classifier (e.g. nodejs 24.18.1 and 26.5.1, both linux-x64) are still two
+     * distinct work items processed concurrently by {@code PackagesPipeline}, and each needs its
+     * own staging directory/compile output — sharing one would mean two threads scaffolding,
+     * compiling, and deleting each other's stale-jar cleanup in the same directory at once.
+     */
     String stagingName() {
-        "${artifactId}-${classifier}"
+        "${artifactId}-${classifier}-${version}"
     }
 
     /** An otherwise-identical copy pointing at a different file — e.g. after normalization. */

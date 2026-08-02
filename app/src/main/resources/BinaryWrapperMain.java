@@ -1,3 +1,4 @@
+//TODO: include os-arch-release on package name, instead of on class name
 package %%%PACKAGE_GROUP%%%;
 
 import java.io.IOException;

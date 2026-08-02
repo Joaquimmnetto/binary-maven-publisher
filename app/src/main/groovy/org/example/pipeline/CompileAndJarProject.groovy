@@ -35,8 +35,9 @@ class CompileAndJarProject {
     protected static final LocalDateTime JAR_ENTRY_TIME = LocalDateTime.of(1980, 2, 1, 0, 0)
 
     /**
-     * Compiles the scaffolded project and packages it as target/<stagingName>-<version>.jar, the
-     * same path 'mvn package' would produce.
+     * Compiles the scaffolded project and packages it as target/<stagingName>.jar (stagingName
+     * already embeds the version — see {@link org.example.domain.ResolvedPackageBinary#stagingName}),
+     * the same path 'mvn package' would produce.
      */
     BuiltJar compile(ScaffoldedProject project) {
         Path projectRoot = project.projectDir
@@ -58,7 +59,7 @@ class CompileAndJarProject {
             }
         }
 
-        Path jar = target.resolve("${project.stagingName}-${project.version}.jar")
+        Path jar = target.resolve("${project.stagingName}.jar")
         writeJar(classesDir, jar, logger)
         BuiltJar.from(project, jar)
     }

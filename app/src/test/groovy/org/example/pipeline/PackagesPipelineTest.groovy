@@ -121,7 +121,7 @@ packages:
         Files.exists(jarPath)
 
         boolean verified = new JarFile(jarPath.toFile()).withCloseable { jar ->
-            def resourceEntry = jar.getEntry("tarredtool-linux-x64")
+            def resourceEntry = jar.getEntry("tarredtool-linux-x64-1.0.0")
             assert resourceEntry != null
 
             def nestedZipBytes = jar.getInputStream(resourceEntry).bytes
@@ -267,6 +267,47 @@ packages:
         noExceptionThrown()
         !Files.exists(localRepo.resolve("com/example/brokengithubtool"))
         Files.exists(localRepo.resolve("com/example/workingtool/1.0.0/workingtool-1.0.0-linux-x64.jar"))
+    }
+
+    def "installs every version of the same package+classifier correctly when processed in parallel"() {
+        given:
+        def versions = (1..8).collect { "1.0.${it}" }
+        def versionsYaml = versions.collect { "\"${it}\"" }.join(", ")
+        def yamlFile = Files.writeString(configDir.resolve("packages.yaml"), """
+packages:
+  com.example:paralleltool:
+    versions: [${versionsYaml}]
+    variant_binaries:
+      - os: linux
+        arch: x64
+        url: https://example.org/paralleltool-%VERSION%-%OS%-%ARCH%.bin
+""")
+        def fakeDownloadService = new BinaryDownloadService() {
+            @Override
+            Path download(URI source, Path destination) {
+                Files.createDirectories(destination.parent)
+                Files.write(destination, "binary for ${source}".bytes)
+            }
+        }
+        def pipeline = new PackagesPipeline(stagingDir, downloadDir, localRepo,
+                new ResolveGithubVersions(), new ExpandPackageVariants(), new FetchVariantBinary(downloadDir, fakeDownloadService))
+
+        when:
+        pipeline.publishAll(new ReadPackagesConfig().read(yamlFile))
+
+        then:
+        // Every version must install its OWN correct content — not silently overwrite or corrupt
+        // another version's build via the shared staging directory their stagingName used to
+        // collide on (artifactId+classifier alone, with no version), now that work items run
+        // concurrently rather than one at a time.
+        versions.every { version ->
+            def jarPath = localRepo.resolve("com/example/paralleltool/${version}/paralleltool-${version}-linux-x64.jar")
+            Files.exists(jarPath) && new JarFile(jarPath.toFile()).withCloseable { jar ->
+                def entry = jar.getEntry("paralleltool-linux-x64-${version}")
+                entry != null && jar.getInputStream(entry).text ==
+                        "binary for https://example.org/paralleltool-${version}-linux-x64.bin"
+            }
+        }
     }
 
     private static Path createTarGz(Path destination, Map<String, byte[]> entries) {

@@ -35,8 +35,8 @@ class CompileAndJarProjectTest extends Specification {
         Files.exists(builtJar.jarPath)
 
         new JarFile(builtJar.jarPath.toFile()).withCloseable { jar ->
-            jar.getEntry("mytool-linux-x64") != null
-            jar.getEntry("com/example/MytoolLinuxX64WrapperMain.class") != null
+            jar.getEntry("mytool-linux-x64-1.0.0") != null
+            jar.getEntry("com/example/MytoolLinuxX64100WrapperMain.class") != null
         }
     }
 

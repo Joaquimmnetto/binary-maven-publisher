@@ -104,8 +104,20 @@ Keep `Main` limited to argument parsing/validation and delegation — put orches
 `PackagesPipeline` doesn't read the YAML itself — `Main` (or a test) reads it via
 `ReadPackagesConfig.read(Path)` first and passes the resulting `PackagesConfig` in, so the pipeline's
 own entry point, `publishAll(PackagesConfig)`, first resolves any GitHub-discovered versions, then
-expands the result into `WorkItem`s and runs each one through `publishOne`: fetch → normalize →
-scaffold → compile → publishLocal, stopping early (skipping just that item) if `fetch` returns `null`.
+expands the result into `WorkItem`s and runs each one through `publishOne`, **in parallel**
+(`workItems.stream().parallel().forEach { publishOne(it) }`): fetch → normalize → scaffold →
+compile → publishLocal, stopping early (skipping just that item) if `fetch` returns `null`.
+
+Every work item must be independently processable, with no shared mutable state across items —
+this is exactly what `ResolvedPackageBinary.stagingName()` (`<artifactId>-<classifier>-<version>`)
+guarantees: it's what names each item's staging directory and compile output, so it has to include
+the version, not just artifactId/classifier. It didn't always — that was a real, since-fixed bug:
+two versions of the same package+classifier (e.g. nodejs 24.18.1 and 26.5.1, both linux-x64) used to
+share one staging directory and one `target/classes` compile output, which was harmless back when
+`publishOne` ran sequentially (each item finished before the next started) but became a genuine
+race once processing went parallel — one thread's `deleteRecursively`/file writes could clobber
+another's mid-build. `PackagesPipelineTest`'s many-versions-of-one-classifier test guards against a
+regression here (verified to actually fail against the old, version-less `stagingName()`).
 
 One item's failure must never take down the whole run — a bad URL, a rate-limited GitHub API call,
 or any other exception from any of those five stage calls is caught in `publishOne`, logged via
@@ -187,8 +199,9 @@ GitHub API problem doesn't block version discovery for every other package.
    real call site only ever bundled exactly one; now takes the single resolved binary directly. Given a
    `ResolvedPackageBinary`, scaffolds a Maven-layout project on disk (`src/main/resources`,
    `src/main/java`, `pom.xml`) under `resolved.stagingName()` — the internal, filesystem-unique
-   `<artifactId>-<classifier>` identity that keeps two variants of the same artifactId from sharing a
-   build directory; it never reaches Maven. The pom, by contrast, declares the *real* `artifactId`.
+   `<artifactId>-<classifier>-<version>` identity that keeps two variants (or two versions of the
+   same variant — work items run in parallel, see above) from sharing a build directory; it never
+   reaches Maven. The pom, by contrast, declares the *real* `artifactId`.
    Getting this backwards (declaring the staging name as the pom's artifactId) is a real bug this
    project shipped and fixed: Maven's own resolver doesn't check that a pom's self-described artifactId
    matches the coordinate it was installed under (Aether installs by the explicit `DefaultArtifact`
@@ -212,9 +225,9 @@ GitHub API problem doesn't block version discovery for every other package.
 7. **`CompileAndJarProject.compile(ScaffoldedProject) -> BuiltJar`** — compiles and jars the project
    `ScaffoldWrapperProject` just scaffolded, using only `javax.tools.ToolProvider.systemJavaCompiler`
    and `java.util.jar`, so the tool never depends on a Maven installation being present. Output path
-   (`target/<stagingName>-<version>.jar`) and layout conventions mirror what `mvn package` would
-   produce, since `PublishArtifact` publishes it next. Jar entries get a fixed timestamp so rebuilds of
-   identical input are byte-reproducible.
+   (`target/<stagingName>.jar` — `stagingName` already embeds the version) and layout conventions
+   mirror what `mvn package` would produce, since `PublishArtifact` publishes it next. Jar entries
+   get a fixed timestamp so rebuilds of identical input are byte-reproducible.
 
 8. **`PublishArtifact.publishLocal(BuiltJar)` / `.publish(BuiltJar, remoteMaven, username, password)`**
    — publishes the jar+pom using the Maven Resolver (Aether) libraries directly (no Maven installation

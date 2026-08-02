@@ -24,17 +24,17 @@ class ScaffoldWrapperProjectTest extends Specification {
         def project = new ScaffoldWrapperProject(stagingDir).scaffold(resolved)
 
         then:
-        project.projectDir == stagingDir.resolve("mytool-linux-x64")
+        project.projectDir == stagingDir.resolve("mytool-linux-x64-1.0.0")
         project.pomPath == project.projectDir.resolve("pom.xml")
         project.group == "com.example"
         project.artifactId == "mytool"
         project.version == "1.0.0"
         project.classifier == "linux-x64"
-        project.stagingName == "mytool-linux-x64"
+        project.stagingName == "mytool-linux-x64-1.0.0"
 
         Files.exists(project.pomPath)
-        Files.exists(project.projectDir.resolve("src/main/resources/mytool-linux-x64"))
-        Files.exists(project.projectDir.resolve("src/main/java/com/example/MytoolLinuxX64WrapperMain.java"))
+        Files.exists(project.projectDir.resolve("src/main/resources/mytool-linux-x64-1.0.0"))
+        Files.exists(project.projectDir.resolve("src/main/java/com/example/MytoolLinuxX64100WrapperMain.java"))
 
         // The generated pom must declare the real (plain) Maven artifactId, not the
         // classifier-suffixed staging name — Gradle's module metadata validation rejects a
@@ -53,8 +53,8 @@ class ScaffoldWrapperProjectTest extends Specification {
         def project = new ScaffoldWrapperProject(stagingDir).scaffold(resolved)
 
         then:
-        Files.exists(project.projectDir.resolve("src/main/resources/mytooldir-windows-x64"))
-        !Files.isDirectory(project.projectDir.resolve("src/main/resources/mytooldir-windows-x64"))
+        Files.exists(project.projectDir.resolve("src/main/resources/mytooldir-windows-x64-2.0.0"))
+        !Files.isDirectory(project.projectDir.resolve("src/main/resources/mytooldir-windows-x64-2.0.0"))
     }
 
     def "fails fast when the resolved binary does not exist on disk"() {
