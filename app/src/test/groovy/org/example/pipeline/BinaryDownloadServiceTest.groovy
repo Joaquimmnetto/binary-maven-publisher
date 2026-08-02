@@ -60,15 +60,42 @@ class BinaryDownloadServiceTest extends Specification {
         server?.stop(0)
     }
 
-    def "throws when the response is an error status"() {
+    def "throws when the response is an error status, leaving no destination or temp file behind"() {
         given:
         def server = fakeHttpServer { exchange -> exchange.sendResponseHeaders(404, -1) }
+        def destination = downloadDir.resolve("tool.bin")
 
         when:
-        new BinaryDownloadService().download(URI.create(baseUrl(server)), downloadDir.resolve("tool.bin"))
+        new BinaryDownloadService().download(URI.create(baseUrl(server)), destination)
 
         then:
         thrown(IllegalStateException)
+        !Files.exists(destination)
+        !Files.exists(downloadDir.resolve("tool.bin.part"))
+
+        cleanup:
+        server?.stop(0)
+    }
+
+    def "leaves no destination or temp file behind when the connection drops mid-transfer"() {
+        given:
+        def server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            // Promises far more bytes than are actually written, then closes early — simulates a
+            // dropped connection so the client sees a transfer failure partway through the body.
+            exchange.sendResponseHeaders(200, 10_000)
+            exchange.responseBody.withCloseable { it.write("too short".bytes) }
+        }
+        server.start()
+        def destination = downloadDir.resolve("tool.bin")
+
+        when:
+        new BinaryDownloadService().download(URI.create(baseUrl(server)), destination)
+
+        then:
+        thrown(IOException)
+        !Files.exists(destination)
+        !Files.exists(downloadDir.resolve("tool.bin.part"))
 
         cleanup:
         server?.stop(0)

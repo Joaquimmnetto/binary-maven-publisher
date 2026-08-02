@@ -126,4 +126,50 @@ class FetchVariantBinaryTest extends Specification {
                 .resolve("examplecli-x86_64-unknown-linux-musl")
         Files.exists(resolved.binaryPath)
     }
+
+    def "reuses an already-cached url download instead of downloading it again"() {
+        given:
+        def item = new WorkItem("com.example", "mytool", "1.0.0",
+                new VariantBinary("linux", "x64", null, "https://example.org/mytool.bin"))
+        def cachedFile = downloadDir.resolve("mytool").resolve("1.0.0").resolve("linux-x64").resolve("mytool.bin")
+        Files.createDirectories(cachedFile.parent)
+        Files.write(cachedFile, "already cached".bytes)
+        def explodingDownloadService = new BinaryDownloadService() {
+            @Override
+            Path download(URI source, Path destination) {
+                throw new AssertionError("should not download an already-cached url variant")
+            }
+        }
+
+        when:
+        def resolved = new FetchVariantBinary(downloadDir, explodingDownloadService).fetch(item)
+
+        then:
+        resolved.binaryPath == cachedFile
+        resolved.binaryPath.text == "already cached"
+    }
+
+    def "reuses an already-cached github_release download instead of downloading it again"() {
+        given:
+        def item = new WorkItem("com.example", "examplecli", "2.0.11",
+                new VariantBinary("linux", "x64", "musl", null, null, "v%VERSION%/examplecli-x86_64-unknown-linux-musl"),
+                "octo-org/example-cli", "ghp_exampleToken")
+        def cachedFile = downloadDir.resolve("examplecli").resolve("2.0.11").resolve("linux-x64-musl")
+                .resolve("examplecli-x86_64-unknown-linux-musl")
+        Files.createDirectories(cachedFile.parent)
+        Files.write(cachedFile, "already cached".bytes)
+        def explodingGithubReleaseService = new GithubReleaseService() {
+            @Override
+            Path downloadAsset(String repo, GithubAssetRef asset, Path destination, String token) {
+                throw new AssertionError("should not download an already-cached github_release variant")
+            }
+        }
+
+        when:
+        def resolved = new FetchVariantBinary(downloadDir, new BinaryDownloadService(), explodingGithubReleaseService).fetch(item)
+
+        then:
+        resolved.binaryPath == cachedFile
+        resolved.binaryPath.text == "already cached"
+    }
 }

@@ -7,6 +7,7 @@ import spock.lang.Specification
 import spock.lang.TempDir
 
 import java.net.InetSocketAddress
+import java.nio.file.Files
 import java.nio.file.Path
 
 /**
@@ -92,13 +93,16 @@ class GithubReleaseServiceTest extends Specification {
     def "fails fast when the release lookup for a tag returns a non-2xx/3xx status"() {
         given:
         def server = fakeGithubApi { exchange, path -> respondBytes(exchange, 404, [] as byte[]) }
+        def destination = downloadDir.resolve("tool")
 
         when:
         new GithubReleaseService(baseUrl(server)).downloadAsset(
-                "com.example/tool", new GithubAssetRef("v1.0.0", "tool-linux"), downloadDir.resolve("tool"), null)
+                "com.example/tool", new GithubAssetRef("v1.0.0", "tool-linux"), destination, null)
 
         then:
         thrown(IllegalStateException)
+        !Files.exists(destination)
+        !Files.exists(downloadDir.resolve("tool.part"))
 
         cleanup:
         server?.stop(0)
@@ -107,13 +111,40 @@ class GithubReleaseServiceTest extends Specification {
     def "fails fast when a release has no asset matching the requested name"() {
         given:
         def server = fakeGithubApi { exchange, path -> respondJson(exchange, 200, [assets: [[id: 1, name: "other-asset"]]]) }
+        def destination = downloadDir.resolve("tool")
 
         when:
         new GithubReleaseService(baseUrl(server)).downloadAsset(
-                "com.example/tool", new GithubAssetRef("v1.0.0", "tool-linux"), downloadDir.resolve("tool"), null)
+                "com.example/tool", new GithubAssetRef("v1.0.0", "tool-linux"), destination, null)
 
         then:
         thrown(IllegalStateException)
+        !Files.exists(destination)
+        !Files.exists(downloadDir.resolve("tool.part"))
+
+        cleanup:
+        server?.stop(0)
+    }
+
+    def "leaves no destination or temp file behind when the asset download fails after the asset id is resolved"() {
+        given:
+        def server = fakeGithubApi { exchange, path ->
+            if (path == "/repos/com.example/tool/releases/tags/v1.0.0") {
+                respondJson(exchange, 200, [assets: [[id: 42, name: "tool-linux"]]])
+            } else {
+                respondBytes(exchange, 500, [] as byte[])
+            }
+        }
+        def destination = downloadDir.resolve("tool")
+
+        when:
+        new GithubReleaseService(baseUrl(server)).downloadAsset(
+                "com.example/tool", new GithubAssetRef("v1.0.0", "tool-linux"), destination, null)
+
+        then:
+        thrown(IllegalStateException)
+        !Files.exists(destination)
+        !Files.exists(downloadDir.resolve("tool.part"))
 
         cleanup:
         server?.stop(0)

@@ -31,6 +31,7 @@ import java.util.zip.ZipOutputStream
 class NormalizeArchive {
 
     private static final List<String> TAR_GZ_EXTENSIONS = [".tar.gz", ".tgz"]
+    private static final List<String> KNOWN_ARCHIVE_EXTENSIONS = [".tar.gz", ".tar.xz", ".tgz", ".txz", ".7z"]
     private static final int SIGNATURE_SIZE = 12
 
     /** Converts {@code resolved}'s binary in place if it's a convertible archive; passes it through otherwise. */
@@ -40,10 +41,25 @@ class NormalizeArchive {
             logger.verbose "-> ${resolved.binaryPath} is not a convertible archive, using as-is"
             return resolved
         }
-        Path destination = resolved.binaryPath.resolveSibling("${resolved.binaryPath.fileName}.zip")
+        Path destination = resolved.binaryPath.resolveSibling(zipFileName(resolved.binaryPath.fileName.toString()))
         logger.verbose "-> Converting archive ${resolved.binaryPath} to ${destination}"
         convertToZip(resolved.binaryPath, destination)
         resolved.withBinaryPath(destination)
+    }
+
+    /**
+     * Names the converted zip after the source, replacing a recognized archive extension
+     * (checked case-insensitively) with {@code .zip} rather than appending onto it — so
+     * {@code node-v26.5.1-darwin-arm64.tar.gz} converts to {@code ...darwin-arm64.zip}, not
+     * {@code ...darwin-arm64.tar.gz.zip}. xz/7z detection doesn't require any particular
+     * extension (see class doc), so a source with no recognized suffix falls back to appending
+     * {@code .zip} onto its full name rather than guessing where an extension might be.
+     */
+    private static String zipFileName(String fileName) {
+        String lower = fileName.toLowerCase()
+        String matched = KNOWN_ARCHIVE_EXTENSIONS.find { lower.endsWith(it) }
+        String baseName = matched ? fileName.substring(0, fileName.length() - matched.length()) : fileName
+        "${baseName}.zip"
     }
 
     static boolean isConvertibleArchive(Path source) {

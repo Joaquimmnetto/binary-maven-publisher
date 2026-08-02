@@ -16,6 +16,15 @@ import java.nio.file.Path
  * local {@code path} as-is — producing a {@link ResolvedPackageBinary}. A missing local file is
  * only discoverable here, not during the pure expand stage; it's skipped and logged (returning
  * {@code null}) rather than failing the whole run.
+ *
+ * {@code downloadDir} doubles as a persistent cache for the {@code url}/{@code github_release}
+ * cases: since a given artifactId/version/classifier/filename combination always names the same
+ * content, a destination that already exists is reused as-is rather than re-downloaded — safe
+ * only because {@link BinaryDownloadService}/{@link GithubReleaseService} never leave a partial
+ * file at that path (they download to a sibling temp file and move it into place on success).
+ * Nothing needs to be plumbed through here to make this a real cache across runs: {@code Main}
+ * just needs to point {@code --cache-dir} at a location that outlives a single invocation instead
+ * of the ephemeral default.
  */
 class FetchVariantBinary {
 
@@ -59,6 +68,11 @@ class FetchVariantBinary {
         URI url = item.variant.resolveUrl(item.version)
         Path destination = downloadDir.resolve(item.artifactId).resolve(item.version).resolve(classifier).resolve(fileName(url))
 
+        if (Files.exists(destination)) {
+            logger.info "-> Using cached download for ${classifier}:${item.version} at ${destination}"
+            return new ResolvedPackageBinary(destination, item.group, item.artifactId, item.version, classifier)
+        }
+
         logger.info "-> Downloading ${classifier}:${item.version} from ${url}"
         logger.verbose "-> Destination: ${destination}"
         Path binaryPath = downloadService.download(url, destination)
@@ -70,6 +84,11 @@ class FetchVariantBinary {
         String classifier = item.variant.classifier()
         GithubAssetRef asset = item.variant.resolveGithubAsset(item.version)
         Path destination = downloadDir.resolve(item.artifactId).resolve(item.version).resolve(classifier).resolve(asset.assetName)
+
+        if (Files.exists(destination)) {
+            logger.info "-> Using cached download for ${classifier}:${item.version} at ${destination}"
+            return new ResolvedPackageBinary(destination, item.group, item.artifactId, item.version, classifier)
+        }
 
         logger.info "-> Downloading ${classifier}:${item.version} from GitHub release ${item.githubRepo}@${asset.tag}"
         logger.verbose "-> Asset: ${asset.assetName}, destination: ${destination}"

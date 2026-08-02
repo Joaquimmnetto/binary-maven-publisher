@@ -16,6 +16,9 @@ class AppTest extends Specification {
     @TempDir
     Path configDir
 
+    @TempDir
+    Path cacheDir
+
     def "publishes every package declared in a --yaml config end-to-end"() {
         given:
         def server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0)
@@ -37,7 +40,8 @@ packages:
 """)
 
         when:
-        Main.main(["--yaml", yamlFile.toString(), "--local-maven", localRepo.toString()] as String[])
+        Main.main(["--yaml", yamlFile.toString(), "--local-maven", localRepo.toString(),
+                   "--cache-dir", cacheDir.toString()] as String[])
 
         then:
         def installedDir = localRepo.resolve("com/joaquimmnetto/test/yaml/webtool/1.0.0")
@@ -69,7 +73,8 @@ packages:
 """)
 
         when:
-        Main.main(["--local-maven", localRepo.toString(), "--yaml", yamlFile.toString()] as String[])
+        Main.main(["--local-maven", localRepo.toString(), "--yaml", yamlFile.toString(),
+                   "--cache-dir", cacheDir.toString()] as String[])
 
         then:
         def installedDir = localRepo.resolve("com/joaquimmnetto/test/yaml/precedencetool/1.0.0")
@@ -104,7 +109,8 @@ packages:
         System.setOut(new PrintStream(captured))
 
         when:
-        Main.main(["--yaml", yamlFile.toString(), "--local-maven", localRepo.toString(), "--silent"] as String[])
+        Main.main(["--yaml", yamlFile.toString(), "--local-maven", localRepo.toString(),
+                   "--cache-dir", cacheDir.toString(), "--silent"] as String[])
 
         then:
         captured.toString().isEmpty()
@@ -143,7 +149,8 @@ packages:
         System.setOut(new PrintStream(captured))
 
         when:
-        Main.main(["--yaml", yamlFile.toString(), "--local-maven", localRepo.toString(), "--timestamp"] as String[])
+        Main.main(["--yaml", yamlFile.toString(), "--local-maven", localRepo.toString(),
+                   "--cache-dir", cacheDir.toString(), "--timestamp"] as String[])
 
         then:
         def lines = captured.toString().readLines().findAll { !it.isBlank() }
@@ -185,7 +192,8 @@ packages:
         System.setOut(new PrintStream(captured))
 
         when:
-        Main.main(["--yaml", yamlFile.toString(), "--local-maven", localRepo.toString()] as String[])
+        Main.main(["--yaml", yamlFile.toString(), "--local-maven", localRepo.toString(),
+                   "--cache-dir", cacheDir.toString()] as String[])
 
         then:
         !captured.toString().contains("-> Starting fetch")
@@ -224,7 +232,8 @@ packages:
         System.setOut(new PrintStream(captured))
 
         when:
-        Main.main(["--yaml", yamlFile.toString(), "--local-maven", localRepo.toString(), "--verbose"] as String[])
+        Main.main(["--yaml", yamlFile.toString(), "--local-maven", localRepo.toString(),
+                   "--cache-dir", cacheDir.toString(), "--verbose"] as String[])
 
         then:
         def output = captured.toString()
@@ -272,7 +281,7 @@ packages:
 
         when:
         Main.main(["--yaml", yamlFile.toString(), "--local-maven", localRepo.toString(),
-                   "--silent", "--verbose"] as String[])
+                   "--cache-dir", cacheDir.toString(), "--silent", "--verbose"] as String[])
 
         then:
         captured.toString().isEmpty()
@@ -281,6 +290,44 @@ packages:
         System.setOut(originalOut)
         Logger.configureSilent(false)
         Logger.configureVerbose(false)
+        server?.stop(0)
+    }
+
+    def "reuses a cached download across separate invocations sharing the same --cache-dir"() {
+        given:
+        def requestCount = new java.util.concurrent.atomic.AtomicInteger(0)
+        def server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            requestCount.incrementAndGet()
+            byte[] body = "fake binary".bytes
+            exchange.sendResponseHeaders(200, body.length)
+            exchange.responseBody.withCloseable { it.write(body) }
+        }
+        server.start()
+
+        def yamlFile = Files.writeString(configDir.resolve("packages.yaml"), """
+packages:
+  com.joaquimmnetto.test.yaml:cachedtool:
+    versions: ["1.0.0"]
+    variant_binaries:
+      - os: linux
+        arch: x64
+        url: http://127.0.0.1:${server.address.port}/cachedtool-%VERSION%-%OS%-%ARCH%.bin
+""")
+
+        when:
+        Main.main(["--yaml", yamlFile.toString(), "--local-maven", localRepo.toString(),
+                   "--cache-dir", cacheDir.toString()] as String[])
+        Main.main(["--yaml", yamlFile.toString(), "--local-maven", localRepo.toString(),
+                   "--cache-dir", cacheDir.toString()] as String[])
+
+        then:
+        requestCount.get() == 1
+
+        def installedDir = localRepo.resolve("com/joaquimmnetto/test/yaml/cachedtool/1.0.0")
+        Files.exists(installedDir.resolve("cachedtool-1.0.0-linux-x64.jar"))
+
+        cleanup:
         server?.stop(0)
     }
 }

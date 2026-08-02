@@ -18,21 +18,27 @@ Single-module Gradle project (`app`), source written in Groovy targeting the Jav
 - Compile only: `./gradlew compileGroovy`
 - Run all tests: `./gradlew test`
 - Run a single test class: `./gradlew test --tests "org.example.cli.AppTest"`
-- Run the CLI: `./gradlew run --args="--yaml <packages-file> [--local-maven <local-maven-repo-path>] [--silent] [--timestamp] [--verbose]"`
+- Run the CLI: `./gradlew run --args="--yaml <packages-file> [--local-maven <local-maven-repo-path>] [--cache-dir <path>] [--silent] [--timestamp] [--verbose]"`
   (`application.mainClass` in `build.gradle` points at `org.example.cli.Main`
   (`app/src/main/groovy/org/example/cli/Main.groovy`), the real entry point). `--yaml` is required;
-  `--local-maven`, `--silent`, `--timestamp`, and `--verbose` are optional and all flags can appear
-  in any order.
+  `--local-maven`, `--cache-dir`, `--silent`, `--timestamp`, and `--verbose` are optional and all
+  flags can appear in any order.
 
 ⚠️ Running `Main` without `--local-maven` installs every built jar+pom into the **real local Maven
-repository (`~/.m2/repository`)** on whatever machine runs it, and generates project/download
-directories under `testprojects/` and `downloads/` (both gitignored). Pass `--local-maven <path>` to
-install into a sandboxed local repo instead — it flows through to `PublishArtifact`'s constructor
-(`localRepoOverride`), which takes priority over `-Dmaven.repo.local`, `~/.m2/settings.xml`, the
-`~/.m2/repository` default, and (if the config ever grows one) any local-repo setting in the YAML
-itself — nothing else in the resolution chain is allowed to override an explicit `--local-maven`.
-`AppTest` uses Spock's `@TempDir` for this so it never touches the real `~/.m2`; it also spins up a
-loopback-only `com.sun.net.httpserver.HttpServer` fixture so it never hits the real network either.
+repository (`~/.m2/repository`)** on whatever machine runs it, and generates a project directory
+under `testprojects/` (gitignored) plus, without `--cache-dir`, a downloaded-binary cache under
+`downloads/` (also gitignored) — see "Download caching" below; that default location is a real,
+persistent directory in the current working directory, not a temp dir, so `AppTest` (and any other
+test that drives `Main` end to end) must always pass an explicit `--cache-dir` pointed at a
+`@TempDir`, exactly as it already does for `--local-maven`, or it will silently read/write that
+shared directory across test runs. Pass `--local-maven <path>` to install into a sandboxed local
+repo instead — it flows through to `PublishArtifact`'s constructor (`localRepoOverride`), which
+takes priority over `-Dmaven.repo.local`, `~/.m2/settings.xml`, the `~/.m2/repository` default, and
+(if the config ever grows one) any local-repo setting in the YAML itself — nothing else in the
+resolution chain is allowed to override an explicit `--local-maven`. `AppTest` uses Spock's
+`@TempDir` for both this and `--cache-dir` so it never touches the real `~/.m2` or the real
+`downloads/`; it also spins up a loopback-only `com.sun.net.httpserver.HttpServer` fixture so it
+never hits the real network either.
 
 ## Architecture
 
@@ -79,14 +85,16 @@ Source is split into four packages under `org.example`, mirrored by the test tre
   (`normalize`, see below) visible that used to be buried as a side-effect inside a bigger method.
 
 `Main.groovy` is CLI glue only: a small hand-rolled parser (`parseOptions`) turns `args` into a
-`--flag -> value` map. `--yaml` and `--local-maven` take a following value; `--silent`,
-`--timestamp`, and `--verbose` are boolean (presence alone sets them, no value consumed) and feed
-straight into `Logger.configureSilent(...)`/`Logger.configureTimestamps(...)`/
+`--flag -> value` map. `--yaml`, `--local-maven`, and `--cache-dir` take a following value;
+`--silent`, `--timestamp`, and `--verbose` are boolean (presence alone sets them, no value
+consumed) and feed straight into `Logger.configureSilent(...)`/`Logger.configureTimestamps(...)`/
 `Logger.configureVerbose(...)` before anything else runs. Any other
 flag, or a value-flag missing its value, exits with an error. `Main` then reads the config itself —
 `new ReadPackagesConfig().read(yamlFile)` — and hands the resulting `PackagesConfig` to `new
-PackagesPipeline(stagingDir, downloadDir, localRepoOverride).publishAll(config)` — see below for what
-that does. `Main` hardcodes `stagingDir` to `testprojects/` and `downloadDir` to `downloads/`.
+PackagesPipeline(stagingDir, downloadDir, localRepoOverride).publishAll(config)` — see below for
+what that does. `Main` hardcodes `stagingDir` to `testprojects/`; `downloadDir` (the second
+constructor parameter — its name predates `--cache-dir`, but it's the same directory) defaults to
+`downloads/` unless `--cache-dir` overrides it.
 
 Keep `Main` limited to argument parsing/validation and delegation — put orchestration logic in
 `PackagesPipeline` (or a new stage/orchestrator alongside it) instead of growing `Main.main` back out.
@@ -149,13 +157,14 @@ GitHub API problem doesn't block version discovery for every other package.
 4. **`FetchVariantBinary.fetch(WorkItem) -> ResolvedPackageBinary`** (nullable) — the I/O half of the
    old `PackageResolutionService`, merged with what used to be a separately-orchestrated
    `BinaryDownloadService` call. For a `path:` variant it substitutes placeholders and uses the file
-   directly if it exists on disk (returns `null`, logged, if it doesn't); for a `url:` variant it
-   downloads via `BinaryDownloadService` (`java.net.http.HttpClient`, following redirects — plenty
-   of real sources, e.g. a GitHub release asset referenced by a plain `url:` rather than
-   `github_release:`, answer with a 302 to a signed URL on a different host, not the file itself)
-   into a destination scoped by artifactId/version/classifier; for a `github_release:` variant it
-   resolves the tag/asset name via `VariantBinary.resolveGithubAsset(version)` and downloads it via
-   `GithubReleaseService.downloadAsset`
+   directly if it exists on disk (returns `null`, logged, if it doesn't); for a `url:`/`github_release:`
+   variant it first checks whether the destination is already cached (see "Download caching" below)
+   before downloading anything. A `url:` variant downloads via `BinaryDownloadService`
+   (`java.net.http.HttpClient`, following redirects — plenty of real sources, e.g. a GitHub release
+   asset referenced by a plain `url:` rather than `github_release:`, answer with a 302 to a signed
+   URL on a different host, not the file itself) into a destination scoped by
+   artifactId/version/classifier; a `github_release:` variant resolves the tag/asset name via
+   `VariantBinary.resolveGithubAsset(version)` and downloads it via `GithubReleaseService.downloadAsset`
    (using the work item's `githubRepo`/`githubToken`) into the same artifactId/version/classifier
    destination shape, named after the asset instead of a URL's last path segment. Produces a
    `ResolvedPackageBinary` (binaryPath, group, artifactId, version, classifier) — every variant of the
@@ -167,8 +176,11 @@ GitHub API problem doesn't block version discovery for every other package.
 5. **`NormalizeArchive.normalize(ResolvedPackageBinary) -> ResolvedPackageBinary`** — promoted from a
    side-effect buried inside project scaffolding to its own explicit stage between fetch and scaffold.
    See "Archive conversion" below for the detection/conversion details; the stage method itself just
-   computes a sibling `<name>.zip` destination, converts into it if `NormalizeArchive.isConvertibleArchive`
-   says so, and returns `resolved.withBinaryPath(destination)` — or `resolved` unchanged otherwise.
+   computes a sibling destination (via `zipFileName`, replacing a recognized archive extension with
+   `.zip` rather than appending onto it — `node-v26.5.1-darwin-arm64.tar.gz` becomes
+   `...darwin-arm64.zip`, not `...darwin-arm64.tar.gz.zip`), converts into it if
+   `NormalizeArchive.isConvertibleArchive` says so, and returns `resolved.withBinaryPath(destination)`
+   — or `resolved` unchanged otherwise.
 
 6. **`ScaffoldWrapperProject.scaffold(ResolvedPackageBinary) -> ScaffoldedProject`** — reshaped from the
    old `BinaryWrapperProject`, which took a `Map<String, Path>` of named resources even though every
@@ -214,6 +226,35 @@ GitHub API problem doesn't block version discovery for every other package.
    credentials/URL are supplied. Resolves the local repo path with Maven's own precedence:
    `-Dmaven.repo.local` system property → `<localRepository>` in `~/.m2/settings.xml` → default
    `~/.m2/repository`.
+
+### Download caching
+
+`FetchVariantBinary` treats its `downloadDir` (see `--cache-dir` above) as a persistent cache for
+`url:` and `github_release:` variants, not just a scratch directory: since a given
+artifactId/version/classifier/filename combination always names the same content, `fetchRemote`/
+`fetchGithub` each check `Files.exists(destination)` first and, if it's already there, reuse it
+directly (logged at info level, symmetric with the "Downloading ..." line it replaces) instead of
+making a network call at all. This is safe *only* because a file is never allowed to appear at that
+path except as the result of a fully successful download — `BinaryDownloadService.download` and
+`GithubReleaseService.downloadAsset` both download to a sibling `<name>.part` file first and only
+`Files.move` it into place afterwards (cleaning up the `.part` file in a `finally` either way).
+Without that, a download interrupted partway through a previous run (network drop, process killed)
+could leave a truncated file sitting exactly at the cache path, and a later run would treat that
+corrupt leftover as a permanent, silently-wrong cache hit forever instead of retrying it.
+
+There's no cache invalidation beyond "does the file exist" — correct, since a specific version's
+release asset or URL is expected to be immutable; if a source ever republishes different bytes
+under the same version, the fix is deleting the stale file (or pointing `--cache-dir` elsewhere),
+not something this tool detects automatically. `path:` variants aren't cached at all — a `path:`
+already *is* the source (a file the user provides directly), not something to fetch and remember.
+
+⚠️ Any test that drives `Main` end to end (`AppTest`) — or otherwise constructs a `PackagesPipeline`/
+`FetchVariantBinary` without an explicit, `@TempDir`-scoped download directory — must pass one
+anyway, precisely *because* caching now makes stale on-disk content from an earlier run observable:
+a test asserting "downloads from the URL" can silently start asserting "reuses the cache" instead if
+two test runs share a real, persistent directory. `AppTest` learned this the hard way once already
+(see its `--cache-dir cacheDir` on every `Main.main(...)` call, `cacheDir` being a `@TempDir`) — this
+is exactly the same class of hermeticity concern `--local-maven`/`localRepo` already existed for.
 
 ### GitHub release integration (`GithubReleaseService`)
 

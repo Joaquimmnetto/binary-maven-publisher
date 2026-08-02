@@ -8,6 +8,7 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 
 /**
  * Talks to the GitHub REST API for `github_release`-backed packages/variants: listing a repo's
@@ -46,8 +47,11 @@ class GithubReleaseService {
     }
 
     /**
-     * Downloads {@code asset} to {@code destination}. Resolves the asset's numeric id from the
-     * tagged-release endpoint first, then requests the asset itself with
+     * Downloads {@code asset} to {@code destination}, which {@link FetchVariantBinary} treats as
+     * a persistent cache — so, as with {@link BinaryDownloadService}, a file must never appear
+     * there except as the result of a fully successful download; this downloads to a sibling
+     * {@code .part} file and only moves it into place afterwards. Resolves the asset's numeric id
+     * from the tagged-release endpoint first, then requests the asset itself with
      * {@code Accept: application/octet-stream}; GitHub answers that with a redirect to a signed,
      * short-lived URL on a different host. {@code HttpClient}'s default redirect handling already
      * strips the {@code Authorization} header on a cross-host redirect, which is exactly what's
@@ -57,10 +61,16 @@ class GithubReleaseService {
     Path downloadAsset(String repo, GithubAssetRef asset, Path destination, String token) {
         long assetId = findAssetId(repo, asset, token)
         Files.createDirectories(destination.parent)
-        def response = send(apiRequest("${apiBase}/repos/${repo}/releases/assets/${assetId}",
-                token, "application/octet-stream"), HttpResponse.BodyHandlers.ofFile(destination))
-        requireSuccess(response, "download asset ${asset.assetName} (${repo}@${asset.tag})")
-        response.body()
+        Path tempFile = destination.resolveSibling("${destination.fileName}.part")
+        try {
+            def response = send(apiRequest("${apiBase}/repos/${repo}/releases/assets/${assetId}",
+                    token, "application/octet-stream"), HttpResponse.BodyHandlers.ofFile(tempFile))
+            requireSuccess(response, "download asset ${asset.assetName} (${repo}@${asset.tag})")
+            Files.move(tempFile, destination, StandardCopyOption.REPLACE_EXISTING)
+            return destination
+        } finally {
+            Files.deleteIfExists(tempFile)
+        }
     }
 
     private long findAssetId(String repo, GithubAssetRef asset, String token) {

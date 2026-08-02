@@ -14,7 +14,7 @@ class Main {
     private static final String TIMESTAMP_FLAG = "--timestamp"
     private static final String VERBOSE_FLAG = "--verbose"
     private static final List<String> BOOLEAN_FLAGS = [SILENT_FLAG, TIMESTAMP_FLAG, VERBOSE_FLAG]
-    private static final List<String> VALUE_FLAGS = ["--yaml", "--local-maven"]
+    private static final List<String> VALUE_FLAGS = ["--yaml", "--local-maven", "--cache-dir"]
 
     static void main(String[] args) {
         Map<String, String> options = parseOptions(args)
@@ -24,7 +24,7 @@ class Main {
 
         String yamlArg = options["--yaml"]
         if (!yamlArg) {
-            Logger.error "Usage: groovy Main.groovy --yaml <packages-file> [--local-maven <local-maven-repo-path>] [--silent] [--timestamp] [--verbose]"
+            Logger.error "Usage: groovy Main.groovy --yaml <packages-file> [--local-maven <local-maven-repo-path>] [--cache-dir <path>] [--silent] [--timestamp] [--verbose]"
             System.exit(1)
         }
 
@@ -37,8 +37,11 @@ class Main {
         String localMavenArg = options["--local-maven"]
         Path localRepoOverride = localMavenArg ? Path.of(localMavenArg) : null
 
+        String cacheDirArg = options["--cache-dir"]
+        Path cacheDir = cacheDirArg ? Path.of(cacheDirArg) : Paths.get("downloads")
+
         def config = new ReadPackagesConfig().read(yamlFile)
-        def pipeline = new PackagesPipeline(Paths.get("testprojects"), Paths.get("downloads"), localRepoOverride)
+        def pipeline = new PackagesPipeline(Paths.get("testprojects"), cacheDir, localRepoOverride)
 
         pipeline.publishAll(config)
     }

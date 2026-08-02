@@ -110,7 +110,7 @@ class NormalizeArchiveTest extends Specification {
         readZipEntries(destination) == ["bin/tool": "7z-compressed binary"]
     }
 
-    def "normalize converts a convertible archive and points the result at a sibling .zip file"() {
+    def "normalize converts a convertible archive, replacing its .tar.gz extension with .zip"() {
         given:
         def source = createTarGz(tempDir.resolve("tool.tar.gz"), ["bin/tool": "binary content".bytes])
         def resolved = new ResolvedPackageBinary(source, "com.example", "mytool", "1.0.0", "linux-x64")
@@ -119,13 +119,73 @@ class NormalizeArchiveTest extends Specification {
         def normalized = new NormalizeArchive().normalize(resolved)
 
         then:
-        normalized.binaryPath == tempDir.resolve("tool.tar.gz.zip")
+        normalized.binaryPath == tempDir.resolve("tool.zip")
         Files.exists(normalized.binaryPath)
         readZipEntries(normalized.binaryPath) == ["bin/tool": "binary content"]
         normalized.group == "com.example"
         normalized.artifactId == "mytool"
         normalized.version == "1.0.0"
         normalized.classifier == "linux-x64"
+    }
+
+    def "normalize replaces a .tgz extension with .zip"() {
+        given:
+        def source = createTarGz(tempDir.resolve("tool.tgz"), ["bin/tool": "binary content".bytes])
+        def resolved = new ResolvedPackageBinary(source, "com.example", "mytool", "1.0.0", "linux-x64")
+
+        when:
+        def normalized = new NormalizeArchive().normalize(resolved)
+
+        then:
+        normalized.binaryPath == tempDir.resolve("tool.zip")
+    }
+
+    def "normalize replaces a multi-dot versioned filename's .tar.gz extension with .zip, not just its last dot"() {
+        given:
+        def source = createTarGz(tempDir.resolve("node-v26.5.1-darwin-arm64.tar.gz"), ["bin/tool": "binary content".bytes])
+        def resolved = new ResolvedPackageBinary(source, "com.example", "nodejs", "26.5.1", "macos-arm64")
+
+        when:
+        def normalized = new NormalizeArchive().normalize(resolved)
+
+        then:
+        normalized.binaryPath == tempDir.resolve("node-v26.5.1-darwin-arm64.zip")
+    }
+
+    def "normalize replaces a .tar.xz extension with .zip"() {
+        given:
+        def source = createTarXz(tempDir.resolve("tool.tar.xz"), ["bin/tool": "binary content".bytes])
+        def resolved = new ResolvedPackageBinary(source, "com.example", "mytool", "1.0.0", "linux-x64")
+
+        when:
+        def normalized = new NormalizeArchive().normalize(resolved)
+
+        then:
+        normalized.binaryPath == tempDir.resolve("tool.zip")
+    }
+
+    def "normalize replaces a .7z extension with .zip"() {
+        given:
+        def source = createSevenZip(tempDir.resolve("tool.7z"), ["bin/tool": "binary content".bytes])
+        def resolved = new ResolvedPackageBinary(source, "com.example", "mytool", "1.0.0", "linux-x64")
+
+        when:
+        def normalized = new NormalizeArchive().normalize(resolved)
+
+        then:
+        normalized.binaryPath == tempDir.resolve("tool.zip")
+    }
+
+    def "normalize falls back to appending .zip when the source has no recognized archive extension"() {
+        given:
+        def source = createSevenZip(tempDir.resolve("tool.bin"), ["bin/tool": "binary content".bytes])
+        def resolved = new ResolvedPackageBinary(source, "com.example", "mytool", "1.0.0", "linux-x64")
+
+        when:
+        def normalized = new NormalizeArchive().normalize(resolved)
+
+        then:
+        normalized.binaryPath == tempDir.resolve("tool.bin.zip")
     }
 
     def "normalize passes through unchanged when the binary is not a convertible archive"() {
