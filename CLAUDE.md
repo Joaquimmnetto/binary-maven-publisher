@@ -238,7 +238,40 @@ GitHub API problem doesn't block version discovery for every other package.
    first (mirroring `mvn deploy` semantics), then optionally deploys to a remote repository if
    credentials/URL are supplied. Resolves the local repo path with Maven's own precedence:
    `-Dmaven.repo.local` system property → `<localRepository>` in `~/.m2/settings.xml` → default
-   `~/.m2/repository`.
+   `~/.m2/repository`. The local install itself is serialized on an instance-level
+   `localInstallLock` — see "Parallel processing" below for why.
+
+### Parallel processing (`PackagesPipeline.publishOne`)
+
+Work items run concurrently (`workItems.stream().parallel().forEach { publishOne(it) }`), not one
+at a time — fetch/normalize/scaffold/compile for different items can overlap freely, since each
+item's `stagingName()` (`<artifactId>-<classifier>-<version>`) gives it its own staging directory
+and compile output. One thing parallelizing that loop does *not* make safe on its own: a local
+Maven repository is not designed for concurrent installs of the same groupId:artifactId, even from
+otherwise-independent `RepositorySystem` instances (each `PublishArtifact.publish` call creates its
+own) — installing updates a shared, artifact-level `maven-metadata-local.xml` (the file listing
+that artifactId's available versions) via read-merge-write, and that cycle has no locking of its
+own. This was a real, confirmed bug: running ~30 versions of one artifactId through the real
+pipeline in parallel corrupted that metadata file (invalid trailing XML) and silently dropped
+roughly half the versions from it — multiple classifiers of one artifactId+version raced the same
+way. Fixed by `PublishArtifact.localInstallLock`, an instance-level lock around just the
+`repoSystem.install(...)` call (not `deploy()` — a remote registry is a separate server expected to
+handle concurrent uploads itself) — `PackagesPipeline` shares one `PublishArtifact` instance across
+every work item, so this correctly serializes installs pipeline-wide while leaving every other
+stage fully concurrent. `PublishArtifactTest`'s many-versions-concurrently test is a direct
+regression test for this (confirmed to actually fail, non-deterministically but reliably across
+repeated runs, without the lock); `PackagesPipelineTest`'s equivalent end-to-end test covers the
+same thing through the real pipeline.
+
+⚠️ Known, undefended edge case: two `variant_binaries` entries that resolve to the *same* classifier
+for the same package/version (a YAML authoring mistake — nothing currently rejects it) produce two
+work items that collide on the same `stagingName()`/staging directory and race each other's
+scaffold/compile file writes. Each failure is caught and logged rather than crashing the run or
+corrupting an unrelated item (per-item resilience, see below), and typically one of the two still
+succeeds, but which one is not deterministic. This is a config-authoring ambiguity — two variants
+legitimately claiming the same classifier don't have a well-defined "correct" outcome even outside
+of concurrency — so it's called out here rather than fixed; deduplicating/validating
+`variant_binaries` at the config level would be the real fix if it ever matters in practice.
 
 ### Download caching
 

@@ -36,6 +36,22 @@ class PublishArtifact {
 
     private final Path localRepoOverride
 
+    /**
+     * {@code PackagesPipeline} shares one {@code PublishArtifact} instance across every work
+     * item, which now run concurrently — and a local Maven repository is not safe for concurrent
+     * installs of the same groupId:artifactId even from independent {@code RepositorySystem}
+     * instances (each {@link #publish} call creates its own): installing updates a shared,
+     * artifact-level {@code maven-metadata-local.xml} (the file listing that artifactId's
+     * available versions) via read-merge-write, with no locking of its own guarding that cycle.
+     * Confirmed by direct reproduction: running ~30 versions of one artifactId through the real
+     * pipeline in parallel corrupted that metadata file (invalid trailing XML) and silently
+     * dropped roughly half the versions from it. Serializing just the install call — the only
+     * step that touches the shared local repository — fixes it while leaving fetch/normalize/
+     * scaffold/compile fully concurrent; a remote deploy target is a separate server expected to
+     * handle concurrent uploads itself, so it isn't included in the lock.
+     */
+    private final Object localInstallLock = new Object()
+
     PublishArtifact(Path localRepoOverride = null) {
         this.localRepoOverride = localRepoOverride
     }
@@ -83,11 +99,14 @@ class PublishArtifact {
                     .setFile(pom.toAbsolutePath().toFile())
 
             // 3. Always install into the local repository — as 'mvn deploy' does, since a
-            // remote-only deploy would leave nothing resolvable on this machine.
+            // remote-only deploy would leave nothing resolvable on this machine. Serialized
+            // (see localInstallLock) since the local repo isn't safe for concurrent installs.
             logger.verbose "-> Installing ${coordinates} (jar+pom) to ${localRepoPath}"
-            repoSystem.install(session, new InstallRequest()
-                    .addArtifact(jarArtifact)
-                    .addArtifact(pomArtifact))
+            synchronized (localInstallLock) {
+                repoSystem.install(session, new InstallRequest()
+                        .addArtifact(jarArtifact)
+                        .addArtifact(pomArtifact))
+            }
 
             // 4. No remote configured: the local install was the whole job.
             if (!remoteMaven) {
