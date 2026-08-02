@@ -23,24 +23,7 @@ class Main {
         String artifactVersion = args[2]
         Path localRepoOverride = args.length >= 4 ? Path.of(args[3]) : null
 
-        def project = new BinaryWrapperProject().with {
-            it.name = artifactName
-            it.group = artifactGroup
-            it.version = artifactVersion
-            it.resources[name] = binaryPath
-            return it
-        }
-        def projDir = Paths.get("testprojects", artifactName)
-        project.apply(projDir)
-        println "-> Successfully generated Maven project ready for upload at: ${projDir.toAbsolutePath()}"\
-
-        println "-> Building generated project JAR file: ${projDir.toAbsolutePath()}"
-        def jar = new JDK(projDir).buildJar(artifactName, artifactVersion)
-        def pom = projDir.resolve("pom.xml")
-
-        println "-> Publishing ${jar} to MavenLocal (${localRepoOverride ?: '~/.m2'})"
-        new Maven(pom, jar, localRepoOverride).publishLocal(artifactGroup, artifactName, artifactVersion)
+        new PackageCommand(Paths.get("testprojects"), localRepoOverride)
+                .execute(binaryPath, artifactGroup, artifactName, artifactVersion)
     }
 }
-
-
