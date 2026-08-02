@@ -42,7 +42,7 @@ class PackagesPipeline {
         def resolvedConfig = resolveGithubVersionsStage.resolve(config)
         def workItems = expandStage.expand(resolvedConfig)
         Logger.verbose "Expanded ${workItems.size()} work item(s)"
-        workItems.each { publishOne(it) }
+        workItems.stream().parallel().forEach { publishOne(it) }
     }
 
     /**
