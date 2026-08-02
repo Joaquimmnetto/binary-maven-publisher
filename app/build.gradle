@@ -47,6 +47,8 @@ dependencies {
     // Use the awesome Spock testing and specification framework even with Java
     testImplementation libs.spock.core
     testImplementation libs.junit
+    // Drives real nested Gradle builds from consumer tests (GradleConsumerTest)
+    testImplementation gradleTestKit()
 
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
