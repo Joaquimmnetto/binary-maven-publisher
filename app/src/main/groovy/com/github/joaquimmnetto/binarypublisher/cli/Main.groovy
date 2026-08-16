@@ -44,7 +44,14 @@ class Main {
         def config = PackagesConfigFactory.read(yamlFile)
         def pipeline = new PackagesPipeline(Paths.get("testprojects"), cacheDir, localRepoOverride)
 
-        pipeline.publishAll(config)
+        def errors = pipeline.publishAll(config)
+        if(errors.size() > 0) {
+            Logger.error("Some packages have failed")
+            errors.forEach {
+                Logger.withTag(it.packageName).error(it.message)
+            }
+            System.exit(1)
+        }
     }
 
     private static Map<String, String> parseOptions(String[] args) {

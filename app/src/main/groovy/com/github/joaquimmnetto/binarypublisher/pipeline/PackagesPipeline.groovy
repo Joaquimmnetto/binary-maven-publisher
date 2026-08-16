@@ -2,6 +2,7 @@ package com.github.joaquimmnetto.binarypublisher.pipeline
 
 import com.github.joaquimmnetto.binarypublisher.domain.PackagesConfig
 import com.github.joaquimmnetto.binarypublisher.domain.WorkItem
+import com.github.joaquimmnetto.binarypublisher.exceptions.PackageConversionException
 import com.github.joaquimmnetto.binarypublisher.logging.Logger
 
 import java.nio.file.Path
@@ -38,11 +39,20 @@ class PackagesPipeline {
         this.publishStage = publishStage ?: new PublishArtifact(localRepoOverride)
     }
 
-    void publishAll(PackagesConfig config) {
+    List<PackageConversionException> publishAll(PackagesConfig config) {
         def resolvedConfig = resolveGithubVersionsStage.resolve(config)
         def workItems = packageVariantsStage.expand(resolvedConfig)
         Logger.verbose "Expanded ${workItems.size()} work item(s)"
-        workItems.stream().parallel().forEach { publishOne(it) }
+        //we resolve the stream here to ensure every entry will run
+        def maybeErrors = workItems.stream()
+                .parallel()
+                .map {publishOne(it) }
+                .toList()
+        //then we check for potential errors
+        return maybeErrors.stream()
+                .filter { it.present }
+                .map    { it.get()   }
+                .toList()
     }
 
     /**
@@ -50,14 +60,16 @@ class PackagesPipeline {
      * run — every stage call here is wrapped so an exception is logged and this item is skipped,
      * leaving every other work item unaffected.
      */
-    private void publishOne(WorkItem item) {
+    private Optional<PackageConversionException> publishOne(WorkItem item) {
         def logger = Logger.withTag(item.fullName)
         try {
             logger.verbose("-> Starting fetch (${item.version})")
             def resolvedBinary = fetchStage.fetch(item)
             if (resolvedBinary == null) {
                 logger.verbose "-> Fetch returned nothing, skipping this item"
-                return
+                return Optional.of(
+                        new PackageConversionException(item.fullName, "Fetch returned nothing, skipping this item")
+                )
             }
             logger.verbose("-> Starting normalize")
             def normalizedBinary = normalizeStage.normalizeToZip(resolvedBinary)
@@ -69,6 +81,9 @@ class PackagesPipeline {
             publishStage.publishLocal(jar)
         } catch (Exception e) {
             logger.error("-> Failed to process ${item.version}: ${e.class.simpleName}: ${e.message}")
+            e.printStackTrace()
+            return Optional.of(new PackageConversionException(item.fullName, e))
         }
+        return Optional.empty()
     }
 }
