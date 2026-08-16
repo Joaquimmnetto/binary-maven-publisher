@@ -15,7 +15,15 @@ class PackagesConfig {
     final String githubToken
 
     PackagesConfig(List<PackageDefinition> packages, String githubToken = null) {
+        Objects.requireNonNull(packages)
         this.packages = packages
         this.githubToken = githubToken
+    }
+
+    /** The packages in this config not already present (by value) in {@code other} — used by
+     * daemon mode to republish only what changed since the last time the config was read. */
+    PackagesConfig diff(PackagesConfig other) {
+        def diffPackages = packages.minus(other.packages)
+        return new PackagesConfig(diffPackages, githubToken)
     }
 }
