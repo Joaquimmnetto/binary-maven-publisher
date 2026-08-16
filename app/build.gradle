@@ -6,45 +6,27 @@
  */
 
 plugins {
-    // Apply the groovy Plugin to add support for Groovy.
     id 'groovy'
-
-    // Apply the application plugin to add support for building a CLI application in Java.
-    id 'application'
+    id 'application' //Support for CLI java apps
 }
 
 repositories {
-    // Use Maven Central for resolving dependencies.
     mavenCentral()
 }
 
 dependencies {
     // Use the latest Groovy version for building this library
     implementation libs.groovy.all
-    // Maven model: writing pom.xml
     implementation 'org.apache.maven:maven-model:3.9.16'
-    // MavenRepositorySystemUtils.newSession()
     implementation 'org.apache.maven:maven-resolver-provider:3.9.16'
-    // Maven Resolver: RepositorySystem, artifacts, install/deploy requests
     implementation 'org.apache.maven.resolver:maven-resolver-api:1.9.27'
-    // AuthenticationBuilder
     implementation 'org.apache.maven.resolver:maven-resolver-util:1.9.27'
-    // RepositorySystemSupplier — wires impl, connector-basic and the file/http transports
     implementation 'org.apache.maven.resolver:maven-resolver-supplier:1.9.27'
-    // Resolver logs through SLF4J; without a binding it stays silent. Must be 1.7.x to
-    // match the slf4j-api the resolver brings in.
-    runtimeOnly 'org.slf4j:slf4j-simple:1.7.36'
-    // Parses the declarative packages YAML config (see sample_files.yaml). Already pulled in
-    // transitively by maven-resolver-provider; declared directly since we call it ourselves.
+//    runtimeOnly 'org.slf4j:slf4j-simple:1.7.36'
     implementation 'org.yaml:snakeyaml:2.4'
-    // Reads tar and 7z archives so they can be converted to zip before bundling (see
-    // ArchiveConversionService). commons-compress delegates .tar.xz and LZMA/LZMA2-compressed
-    // .7z entries to org.tukaani:xz at runtime; declared directly since it's a real dependency,
-    // not just a transitive implementation detail.
     implementation 'org.apache.commons:commons-compress:1.28.0'
     implementation 'org.tukaani:xz:1.12'
 
-    // Use the awesome Spock testing and specification framework even with Java
     testImplementation libs.spock.core
     testImplementation libs.junit
     // Drives real nested Gradle builds from consumer tests (GradleConsumerTest)
@@ -53,7 +35,6 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
-// Apply a specific Java toolchain to ease working on different environments.
 java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(17)
@@ -61,11 +42,9 @@ java {
 }
 
 application {
-    // Define the main class for the application.
-    mainClass = 'org.example.cli.Main'
+    mainClass = 'com.github.joaquimmnetto.binarypublisher.cli.Main'
 }
 
-tasks.named('test') {
-    // Use JUnit Platform for unit tests.
-    useJUnitPlatform()
+test {
+    useJUnitPlatform() //Use Junit5/Jupiter
 }

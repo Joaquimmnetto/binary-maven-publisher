@@ -90,7 +90,7 @@ Source is split into four packages under `org.example`, mirrored by the test tre
 consumed) and feed straight into `Logger.configureSilent(...)`/`Logger.configureTimestamps(...)`/
 `Logger.configureVerbose(...)` before anything else runs. Any other
 flag, or a value-flag missing its value, exits with an error. `Main` then reads the config itself —
-`new ReadPackagesConfig().read(yamlFile)` — and hands the resulting `PackagesConfig` to `new
+`ReadPackagesConfig.read(yamlFile)` — and hands the resulting `PackagesConfig` to `new
 PackagesPipeline(stagingDir, downloadDir, localRepoOverride).publishAll(config)` — see below for
 what that does. `Main` hardcodes `stagingDir` to `testprojects/`; `downloadDir` (the second
 constructor parameter — its name predates `--cache-dir`, but it's the same directory) defaults to
