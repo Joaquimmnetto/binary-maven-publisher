@@ -1,5 +1,7 @@
 package com.github.joaquimmnetto.binarypublisher.domain
 
+import groovy.transform.EqualsAndHashCode
+
 import java.nio.file.Path
 import java.nio.file.Paths
 
@@ -9,6 +11,7 @@ import java.nio.file.Paths
  * {@code github_release} (downloaded from a GitHub release asset) — mutually intended
  * alternatives.
  */
+@EqualsAndHashCode
 class VariantBinary {
 
     final String os

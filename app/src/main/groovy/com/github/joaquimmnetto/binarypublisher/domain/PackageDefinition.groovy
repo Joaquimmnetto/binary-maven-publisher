@@ -1,5 +1,7 @@
 package com.github.joaquimmnetto.binarypublisher.domain
 
+import groovy.transform.EqualsAndHashCode
+
 /**
  * One entry under the config's `packages:` map — a group:artifact id, the versions to publish,
  * and the OS/arch variants each version is built for. `githubRepo` (`owner/repo`) and
@@ -8,6 +10,7 @@ package com.github.joaquimmnetto.binarypublisher.domain
  * like a non-github package — {@code versionsFromGithub} only matters to
  * {@code ResolveGithubVersions}, which leaves an already-populated {@code versions} list alone.
  */
+@EqualsAndHashCode
 class PackageDefinition {
 
     final String group
