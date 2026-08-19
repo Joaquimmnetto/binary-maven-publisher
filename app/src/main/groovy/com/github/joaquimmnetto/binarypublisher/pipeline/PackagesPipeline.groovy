@@ -9,8 +9,9 @@ import java.nio.file.Path
 
 /**
  * The full packages pipeline, run once per package/version/variant: resolve any GitHub-discovered
- * versions, expand the config into work items, then for each one — fetch, normalize, scaffold,
- * compile, and publish. See CLAUDE.md for the full stage list and rationale.
+ * versions, narrow each package's versions by its versionConstraint (if any), expand the config
+ * into work items, then for each one — fetch, normalize, scaffold, compile, and publish. See
+ * CLAUDE.md for the full stage list and rationale.
  */
 class PackagesPipeline {
 
@@ -18,30 +19,37 @@ class PackagesPipeline {
     private final ExpandPackageVariants packageVariantsStage
     private final FetchVariantBinary fetchStage
     private final NormalizeArchive normalizeStage
+    private final SelectPackagedFiles packagingStage
     private final CreateWrapperProject projectStage
     private final CompileAndJarProject compileStage
     private final PublishArtifact publishStage
+    private final FilterPackageVersions versionConstraintStage
 
     PackagesPipeline(Path stagingDir, Path downloadDir, Path localRepoOverride = null,
                      ResolveGithubVersions resolveGithubVersionsStage = new ResolveGithubVersions(),
                      ExpandPackageVariants packageVariantsStage = new ExpandPackageVariants(),
                      FetchVariantBinary fetchStage = null,
                      NormalizeArchive normalizeStage = new NormalizeArchive(),
+                     SelectPackagedFiles packagingStage = new SelectPackagedFiles(),
                      CreateWrapperProject projectStage = null,
                      CompileAndJarProject compileStage = new CompileAndJarProject(),
-                     PublishArtifact publishStage = null) {
+                     PublishArtifact publishStage = null,
+                     FilterPackageVersions versionConstraintStage = new FilterPackageVersions()) {
         this.resolveGithubVersionsStage = resolveGithubVersionsStage
         this.packageVariantsStage = packageVariantsStage
         this.fetchStage = fetchStage ?: new FetchVariantBinary(downloadDir)
         this.normalizeStage = normalizeStage
+        this.packagingStage = packagingStage
         this.projectStage = projectStage ?: new CreateWrapperProject(stagingDir)
         this.compileStage = compileStage
         this.publishStage = publishStage ?: new PublishArtifact(localRepoOverride)
+        this.versionConstraintStage = versionConstraintStage
     }
 
     List<PackageConversionException> publishAll(PackagesConfig config) {
         def resolvedConfig = resolveGithubVersionsStage.resolve(config)
-        def workItems = packageVariantsStage.expand(resolvedConfig)
+        def filterResult = versionConstraintStage.filter(resolvedConfig)
+        def workItems = packageVariantsStage.expand(filterResult.config)
         Logger.verbose "Expanded ${workItems.size()} work item(s)"
         //we resolve the stream here to ensure every entry will run
         def maybeErrors = workItems.stream()
@@ -49,10 +57,11 @@ class PackagesPipeline {
                 .map {publishOne(it) }
                 .toList()
         //then we check for potential errors
-        return maybeErrors.stream()
+        def itemErrors = maybeErrors.stream()
                 .filter { it.present }
                 .map    { it.get()   }
                 .toList()
+        return filterResult.errors + itemErrors
     }
 
     /**
@@ -73,8 +82,10 @@ class PackagesPipeline {
             }
             logger.verbose("-> Starting normalize")
             def normalizedBinary = normalizeStage.normalizeToZip(resolvedBinary)
+            logger.verbose("-> Starting select packaged files")
+            def packagedBinary = packagingStage.select(normalizedBinary)
             logger.verbose("-> Starting create maven project stage")
-            def wrapperProject = projectStage.crateMavenProject(normalizedBinary)
+            def wrapperProject = projectStage.crateMavenProject(packagedBinary)
             logger.verbose("-> Starting compile JAR")
             def jar = compileStage.compile(wrapperProject)
             logger.verbose("-> Starting publish jar to local maven")

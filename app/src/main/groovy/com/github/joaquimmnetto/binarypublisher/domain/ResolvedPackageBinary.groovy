@@ -14,13 +14,16 @@ class ResolvedPackageBinary {
     final String artifactId
     final String version
     final String classifier
+    final PackagingSpec packaging
 
-    ResolvedPackageBinary(Path binaryPath, String group, String artifactId, String version, String classifier) {
+    ResolvedPackageBinary(Path binaryPath, String group, String artifactId, String version, String classifier,
+                          PackagingSpec packaging = null) {
         this.binaryPath = binaryPath
         this.group = group
         this.artifactId = artifactId
         this.version = version
         this.classifier = classifier
+        this.packaging = packaging
     }
 
     /**
@@ -37,6 +40,6 @@ class ResolvedPackageBinary {
 
     /** An otherwise-identical copy pointing at a different file — e.g. after normalization. */
     ResolvedPackageBinary cloneWithBinaryPath(Path newBinaryPath) {
-        new ResolvedPackageBinary(newBinaryPath, group, artifactId, version, classifier)
+        new ResolvedPackageBinary(newBinaryPath, group, artifactId, version, classifier, packaging)
     }
 }

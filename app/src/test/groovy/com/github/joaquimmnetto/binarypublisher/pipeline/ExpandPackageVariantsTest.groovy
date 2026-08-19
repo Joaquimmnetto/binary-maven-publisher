@@ -2,6 +2,7 @@ package com.github.joaquimmnetto.binarypublisher.pipeline
 
 import com.github.joaquimmnetto.binarypublisher.domain.PackageDefinition
 import com.github.joaquimmnetto.binarypublisher.domain.PackagesConfig
+import com.github.joaquimmnetto.binarypublisher.domain.PackagingSpec
 import com.github.joaquimmnetto.binarypublisher.domain.VariantBinary
 import spock.lang.Specification
 
@@ -81,5 +82,52 @@ class ExpandPackageVariantsTest extends Specification {
         workItems[0].variant.githubRelease
         workItems[0].githubRepo == "octo-org/example-cli"
         workItems[0].githubToken == "ghp_exampleToken"
+    }
+
+    def "stamps the package-root packaging block onto a variant that declares none of its own"() {
+        given:
+        def packaging = new PackagingSpec(".*/ccache")
+        def pkg = new PackageDefinition("com.example", "ccache", ["4.10.2"],
+                [new VariantBinary("linux", "x64", null, "https://example.org/ccache-%VERSION%.tar.xz")],
+                null, false, null, packaging)
+        def config = new PackagesConfig([pkg])
+
+        when:
+        def workItems = new ExpandPackageVariants().expand(config)
+
+        then:
+        workItems[0].packaging.is(packaging)
+    }
+
+    def "a variant's own packaging block replaces the package root's entirely, rather than merging"() {
+        given:
+        def rootPackaging = new PackagingSpec(null, true, [], [])
+        def variantPackaging = new PackagingSpec(".*/ccache\\.exe")
+        def pkg = new PackageDefinition("com.example", "ccache", ["4.10.2"],
+                [new VariantBinary("windows", "x64", null,
+                        "https://example.org/ccache-%VERSION%-windows.zip", null, null, variantPackaging)],
+                null, false, null, rootPackaging)
+        def config = new PackagesConfig([pkg])
+
+        when:
+        def workItems = new ExpandPackageVariants().expand(config)
+
+        then:
+        workItems[0].packaging.is(variantPackaging)
+        // The variant's block wholly replaces the root's — the root's ignoreBaseDir is NOT inherited.
+        !workItems[0].packaging.ignoreBaseDir
+    }
+
+    def "leaves packaging null on a work item when neither the package root nor the variant declares one"() {
+        given:
+        def pkg = new PackageDefinition("com.example", "mytool", ["1.0.0"],
+                [new VariantBinary("linux", "x64", null, "https://example.org/mytool-%VERSION%.bin")])
+        def config = new PackagesConfig([pkg])
+
+        when:
+        def workItems = new ExpandPackageVariants().expand(config)
+
+        then:
+        workItems[0].packaging == null
     }
 }

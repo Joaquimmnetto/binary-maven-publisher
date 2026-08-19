@@ -9,6 +9,13 @@ import groovy.transform.EqualsAndHashCode
  * variants' {@code github_release} binaries while still listing its versions explicitly, exactly
  * like a non-github package — {@code versionsFromGithub} only matters to
  * {@code ResolveGithubVersions}, which leaves an already-populated {@code versions} list alone.
+ * {@code versionConstraint} (nullable) narrows the versions {@code ResolveGithubVersions}
+ * discovers to a range — see {@code FilterPackageVersions} — and, per the YAML shape
+ * ({@code versions: { from_github: true, constraint: '...' }}), only ever accompanies
+ * {@code versionsFromGithub}; it's parsed from the same {@code versions:} map node, not a
+ * separate top-level key. {@code packaging} (nullable) is this package's root-level
+ * {@code packaging:} block — see {@link PackagingSpec} — applied by {@code ExpandPackageVariants}
+ * to any variant that doesn't declare its own.
  */
 @EqualsAndHashCode
 class PackageDefinition {
@@ -19,19 +26,26 @@ class PackageDefinition {
     final List<VariantBinary> variants
     final String githubRepo
     final boolean versionsFromGithub
+    final VersionConstraint versionConstraint
+    final PackagingSpec packaging
 
     PackageDefinition(String group, String artifactId, List<String> versions, List<VariantBinary> variants,
-                       String githubRepo = null, boolean versionsFromGithub = false) {
+                       String githubRepo = null, boolean versionsFromGithub = false,
+                       VersionConstraint versionConstraint = null, PackagingSpec packaging = null) {
         this.group = group
         this.artifactId = artifactId
         this.versions = versions
         this.variants = variants
         this.githubRepo = githubRepo
         this.versionsFromGithub = versionsFromGithub
+        this.versionConstraint = versionConstraint
+        this.packaging = packaging
     }
 
-    /** An otherwise-identical copy with its versions replaced — e.g. after GitHub discovery. */
+    /** An otherwise-identical copy with its versions replaced — e.g. after GitHub discovery, or
+     * after narrowing by {@code versionConstraint}. */
     PackageDefinition withVersions(List<String> newVersions) {
-        new PackageDefinition(group, artifactId, newVersions, variants, githubRepo, versionsFromGithub)
+        new PackageDefinition(group, artifactId, newVersions, variants, githubRepo, versionsFromGithub,
+                versionConstraint, packaging)
     }
 }

@@ -1,6 +1,7 @@
 package com.github.joaquimmnetto.binarypublisher.pipeline
 
 import com.github.joaquimmnetto.binarypublisher.domain.PackagesConfigFactory
+import com.github.joaquimmnetto.binarypublisher.domain.VersionConstraint
 import spock.lang.Specification
 import spock.lang.TempDir
 
@@ -133,6 +134,71 @@ packages:
         pkg.versions == ["1.0.0"]
     }
 
+    def "parses a versionConstraint nested under a from_github versions map"() {
+        given:
+        def yaml = Files.writeString(tempDir.resolve("packages.yaml"), '''
+packages:
+  com.joaquimmnetto.binaries:ccache:
+    github: ccache/ccache
+    versions:
+      from_github: true
+      constraint: '[4,latest['
+    variant_binaries:
+      - os: linux
+        arch: x64
+        github_release: v%VERSION%/ccache-linux-x64
+''')
+
+        when:
+        def config = PackagesConfigFactory.read(yaml)
+
+        then:
+        def pkg = config.packages[0]
+        pkg.versionsFromGithub
+        pkg.versionConstraint == VersionConstraint.parse("[4,latest[")
+    }
+
+    def "leaves versionConstraint null when a package has no constraint declared"() {
+        given:
+        def yaml = Files.writeString(tempDir.resolve("packages.yaml"), '''
+packages:
+  com.joaquimmnetto.binaries:examplecli:
+    github: octo-org/example-cli
+    versions:
+      from_github: true
+    variant_binaries:
+      - os: linux
+        arch: x64
+        github_release: v%VERSION%/examplecli-linux
+''')
+
+        when:
+        def config = PackagesConfigFactory.read(yaml)
+
+        then:
+        config.packages[0].versionConstraint == null
+    }
+
+    def "ignores a constraint declared on an explicit versions list, since it isn't the from_github map form"() {
+        given:
+        def yaml = Files.writeString(tempDir.resolve("packages.yaml"), '''
+packages:
+  com.joaquimmnetto.binaries:mytool:
+    versions: ["1.0.0", "2.0.0"]
+    variant_binaries:
+      - os: linux
+        arch: x64
+        url: https://example.org/mytool-%VERSION%.bin
+''')
+
+        when:
+        def config = PackagesConfigFactory.read(yaml)
+
+        then:
+        config.packages[0].versionConstraint == null
+        config.packages[0].versions == ["1.0.0", "2.0.0"]
+    }
+
     def "reads the github bearer token from the top-level github section"() {
         given:
         def yaml = Files.writeString(tempDir.resolve("packages.yaml"), '''
@@ -147,6 +213,124 @@ packages:
 
         then:
         config.githubToken == "ghp_exampleToken123"
+    }
+
+    def "parses a package-root packaging block"() {
+        given:
+        def yaml = Files.writeString(tempDir.resolve("packages.yaml"), '''
+packages:
+  com.joaquimmnetto.binaries:ccache:
+    github: ccache/ccache
+    versions: ["4.10.2"]
+    packaging:
+      single_binary_pattern: '.*/ccache'
+    variant_binaries:
+      - os: linux
+        arch: x64
+        github_release: v%VERSION%/ccache-linux-x64
+''')
+
+        when:
+        def config = PackagesConfigFactory.read(yaml)
+
+        then:
+        def pkg = config.packages[0]
+        pkg.packaging.singleBinaryPattern == '.*/ccache'
+        pkg.variants[0].packaging == null
+    }
+
+    def "parses a variant-level packaging block independently of the package root's"() {
+        given:
+        def yaml = Files.writeString(tempDir.resolve("packages.yaml"), '''
+packages:
+  com.joaquimmnetto.binaries:ccache:
+    github: ccache/ccache
+    versions: ["4.10.2"]
+    packaging:
+      single_binary_pattern: '.*/ccache'
+    variant_binaries:
+      - os: linux
+        arch: x64
+        github_release: v%VERSION%/ccache-linux-x64
+      - os: windows
+        arch: x64
+        github_release: v%VERSION%/ccache-windows-x64
+        packaging:
+          single_binary_pattern: '.*/ccache\\.exe'
+''')
+
+        when:
+        def config = PackagesConfigFactory.read(yaml)
+
+        then:
+        def pkg = config.packages[0]
+        pkg.packaging.singleBinaryPattern == '.*/ccache'
+        pkg.variants[0].packaging == null
+        pkg.variants[1].packaging.singleBinaryPattern == '.*/ccache\\.exe'
+    }
+
+    def "leaves packaging null at both levels when not declared"() {
+        given:
+        def yaml = Files.writeString(tempDir.resolve("packages.yaml"), '''
+packages:
+  com.joaquimmnetto.binaries:mytool:
+    versions: ["1.0.0"]
+    variant_binaries:
+      - os: linux
+        arch: x64
+        url: https://example.org/mytool-%VERSION%.bin
+''')
+
+        when:
+        def config = PackagesConfigFactory.read(yaml)
+
+        then:
+        config.packages[0].packaging == null
+        config.packages[0].variants[0].packaging == null
+    }
+
+    def "throws when a package-root packaging block combines single_binary_pattern with include_pattern"() {
+        given:
+        def yaml = Files.writeString(tempDir.resolve("packages.yaml"), '''
+packages:
+  com.joaquimmnetto.binaries:ccache:
+    versions: ["4.10.2"]
+    packaging:
+      single_binary_pattern: '.*/ccache'
+      include_pattern: ['.*/bin/.*']
+    variant_binaries:
+      - os: linux
+        arch: x64
+        url: https://example.org/ccache-%VERSION%.tar.xz
+''')
+
+        when:
+        PackagesConfigFactory.read(yaml)
+
+        then:
+        thrown(IllegalArgumentException)
+    }
+
+    def "throws when a variant-level packaging block combines single_binary_pattern with exclude_pattern"() {
+        given:
+        def yaml = Files.writeString(tempDir.resolve("packages.yaml"), '''
+packages:
+  com.joaquimmnetto.binaries:ccache:
+    versions: ["4.10.2"]
+    variant_binaries:
+      - os: linux
+        arch: x64
+        url: https://example.org/ccache-%VERSION%.tar.xz
+        packaging:
+          single_binary_pattern: '.*/ccache'
+          exclude_pattern: ['.*/bin/.*\\.exe$']
+''')
+
+        when:
+        PackagesConfigFactory.read(yaml)
+
+        then:
+        thrown(IllegalArgumentException)
     }
 
     def "has no github token when neither the yaml nor the environment declares one"() {

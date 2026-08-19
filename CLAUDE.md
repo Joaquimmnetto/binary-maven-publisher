@@ -104,7 +104,8 @@ Keep `Main` limited to argument parsing/validation and delegation — put orches
 `PackagesPipeline` doesn't read the YAML itself — `Main` (or a test) reads it via
 `ReadPackagesConfig.read(Path)` first and passes the resulting `PackagesConfig` in, so the pipeline's
 own entry point, `publishAll(PackagesConfig)`, first resolves any GitHub-discovered versions, then
-expands the result into `WorkItem`s and runs each one through `publishOne`, **in parallel**
+narrows each package's versions by its `versionConstraint` (if any — see `FilterPackageVersions`
+below), then expands the result into `WorkItem`s and runs each one through `publishOne`, **in parallel**
 (`workItems.stream().parallel().forEach { publishOne(it) }`): fetch → normalize → scaffold →
 compile → publishLocal, stopping early (skipping just that item) if `fetch` returns `null`.
 
@@ -154,7 +155,42 @@ GitHub API problem doesn't block version discovery for every other package.
    reconstructs the original tag. Only the first 100 releases (one API page) are considered — no
    pagination yet.
 
-3. **`ExpandPackageVariants.expand(PackagesConfig) -> List<WorkItem>`** — the pure half of what used to
+3. **`FilterPackageVersions.filter(PackagesConfig) -> FilterPackageVersions.Result`** — narrows a
+   package's versions to the range declared by its `versionConstraint`, e.g. `[4,latest[`.
+   `versionConstraint` is parsed only from the `versions:` map's `from_github` form —
+   `versions: { from_github: true, constraint: '[4,latest[' }` — never as a top-level key, and
+   never alongside an explicit `versions:` list; the two exist together deliberately, since
+   narrowing-by-range only makes sense once GitHub discovery has already produced the full
+   candidate list `ResolveGithubVersions` (stage 2) resolved. A package with no `versionConstraint`
+   passes straight through this stage unchanged.
+
+   The range syntax is standard half-open interval notation: a bracket "pointing into" the range
+   (`[` on the left, `]` on the right) is inclusive; a reversed bracket (`]` on the left, `[` on the
+   right) is exclusive — so `[4,latest[` keeps everything from `4.0.0` up to, but **excluding**, the
+   newest version actually discovered. The `latest` keyword (case-insensitive) is only meaningful as
+   the upper bound and is resolved per-package, at filter time, to the maximum of that package's own
+   *already-resolved* semver versions — not to some external "latest release" lookup. Both a
+   package's real versions and the constraint's own bound strings are parsed with
+   [`org.semver4j.Semver#coerce`](https://github.com/semver4j/semver4j)`(String)`, which is
+   deliberately lenient about missing components rather than requiring a full `major.minor.patch`:
+   a bound like the bare `4` in `[4,latest[` coerces to `4.0.0`, and a real published version like
+   `4.13` coerces to `4.13.0` — the same coercion applies to both, so a versionConstraint's bound
+   and a package's actual versions are never held to different strictness. Comparison beyond that
+   still follows full semver precedence (pre-release ranks below its release, identifiers compared
+   per semver's own rules); `semver4j` is a plain Maven Central dependency (`org.semver4j:semver4j`)
+   declared directly in `build.gradle`, not something hand-rolled in `domain`.
+
+   versionConstraint assumes semver, leniently: if any of a package's resolved versions doesn't
+   coerce to a version at all (e.g. it has no leading digit) — or if the constraint's own bound
+   doesn't either — this stage can't safely decide which versions belong in range, so rather than
+   guessing it drops the **whole package** (logged via `Logger.error`, and returned as a
+   `PackageConversionException` in `Result.errors`) exactly like a bad `github_release` template or
+   a failed download drops just its own item elsewhere in the pipeline. `PackagesPipeline.publishAll`
+   folds `Result.errors` into the same final error list `publishOne`'s per-item failures already
+   populate, so a versionConstraint failure is reported (and affects the process exit code) the same
+   way any other package/item failure is.
+
+4. **`ExpandPackageVariants.expand(PackagesConfig) -> List<WorkItem>`** — the pure half of what used to
    be one `PackageResolutionService`: walks every package → version → variant combination and produces
    one `WorkItem` (group, artifactId, version, `VariantBinary`, plus the owning package's `githubRepo`
    and the config's `githubToken`, denormalized here the same way `group`/`artifactId` already are so
@@ -166,7 +202,7 @@ GitHub API problem doesn't block version discovery for every other package.
    `WorkItem` for a since-deleted local file (or a nonexistent release asset) is still produced here
    and only fails (skipped/thrown, logged) once `FetchVariantBinary` actually looks for it.
 
-4. **`FetchVariantBinary.fetch(WorkItem) -> ResolvedPackageBinary`** (nullable) — the I/O half of the
+5. **`FetchVariantBinary.fetch(WorkItem) -> ResolvedPackageBinary`** (nullable) — the I/O half of the
    old `PackageResolutionService`, merged with what used to be a separately-orchestrated
    `BinaryDownloadService` call. For a `path:` variant it substitutes placeholders and uses the file
    directly if it exists on disk (returns `null`, logged, if it doesn't); for a `url:`/`github_release:`
@@ -185,7 +221,7 @@ GitHub API problem doesn't block version discovery for every other package.
    eventually, into `PublishArtifact`'s real Maven `DefaultArtifact` classifier (see below) — the real
    Maven multi-classifier layout, not fabricated per-variant artifactIds.
 
-5. **`NormalizeArchive.normalize(ResolvedPackageBinary) -> ResolvedPackageBinary`** — promoted from a
+6. **`NormalizeArchive.normalize(ResolvedPackageBinary) -> ResolvedPackageBinary`** — promoted from a
    side-effect buried inside project scaffolding to its own explicit stage between fetch and scaffold.
    See "Archive conversion" below for the detection/conversion details; the stage method itself just
    computes a sibling destination (via `zipFileName`, replacing a recognized archive extension with
@@ -194,7 +230,7 @@ GitHub API problem doesn't block version discovery for every other package.
    `NormalizeArchive.isConvertibleArchive` says so, and returns `resolved.withBinaryPath(destination)`
    — or `resolved` unchanged otherwise.
 
-6. **`ScaffoldWrapperProject.scaffold(ResolvedPackageBinary) -> ScaffoldedProject`** — reshaped from the
+7. **`ScaffoldWrapperProject.scaffold(ResolvedPackageBinary) -> ScaffoldedProject`** — reshaped from the
    old `BinaryWrapperProject`, which took a `Map<String, Path>` of named resources even though every
    real call site only ever bundled exactly one; now takes the single resolved binary directly. Given a
    `ResolvedPackageBinary`, scaffolds a Maven-layout project on disk (`src/main/resources`,
@@ -222,14 +258,14 @@ GitHub API problem doesn't block version discovery for every other package.
      part of the build); keep it in sync with `BinaryWrapperMain.java` if the template's logic changes
      (zip-slip guard, zip-magic-number detection, etc.).
 
-7. **`CompileAndJarProject.compile(ScaffoldedProject) -> BuiltJar`** — compiles and jars the project
+8. **`CompileAndJarProject.compile(ScaffoldedProject) -> BuiltJar`** — compiles and jars the project
    `ScaffoldWrapperProject` just scaffolded, using only `javax.tools.ToolProvider.systemJavaCompiler`
    and `java.util.jar`, so the tool never depends on a Maven installation being present. Output path
    (`target/<stagingName>.jar` — `stagingName` already embeds the version) and layout conventions
    mirror what `mvn package` would produce, since `PublishArtifact` publishes it next. Jar entries
    get a fixed timestamp so rebuilds of identical input are byte-reproducible.
 
-8. **`PublishArtifact.publishLocal(BuiltJar)` / `.publish(BuiltJar, remoteMaven, username, password)`**
+9. **`PublishArtifact.publishLocal(BuiltJar)` / `.publish(BuiltJar, remoteMaven, username, password)`**
    — publishes the jar+pom using the Maven Resolver (Aether) libraries directly (no Maven installation
    required), with the variant's classifier as a real `DefaultArtifact` attribute (`new
    DefaultArtifact(groupId, artifactId, classifier, "jar", version)`) — the classifier applies only to
@@ -401,7 +437,7 @@ test.
 - `packages.yaml` is the same shape as `sample_files.yaml`, but every URL/repo in it was verified
   (as of the date it was last updated — see its own comments) to actually resolve: real Node.js/
   .NET SDK/Ruby/`python-build-standalone` download URLs plus a real public GitHub repo
-  (`larusso/unity-version-manager`) for the `github_release`/`from_github` example. Runnable as-is
+  (`ccache/ccache`) for the `github_release`/`from_github`/`versionConstraint` example. Runnable as-is
   via `./gradlew run --args="--yaml packages.yaml --local-maven <path>"` — unlike `sample_files.yaml`,
   which is illustrative only and not meant to be run directly.
 - `Sample.groovy` (`app/src/main/groovy/org/example/Sample.groovy`, no subpackage) is scratch/WIP code

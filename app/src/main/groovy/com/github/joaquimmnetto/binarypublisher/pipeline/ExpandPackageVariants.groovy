@@ -2,6 +2,7 @@ package com.github.joaquimmnetto.binarypublisher.pipeline
 
 import com.github.joaquimmnetto.binarypublisher.domain.PackageDefinition
 import com.github.joaquimmnetto.binarypublisher.domain.PackagesConfig
+import com.github.joaquimmnetto.binarypublisher.domain.PackagingSpec
 import com.github.joaquimmnetto.binarypublisher.domain.VariantBinary
 import com.github.joaquimmnetto.binarypublisher.domain.WorkItem
 import com.github.joaquimmnetto.binarypublisher.logging.Logger
@@ -45,7 +46,10 @@ class ExpandPackageVariants {
             return null
         }
         logger.verbose "-> Including ${variant.classifier()}:${version} (source: ${sourceKind(variant)})"
-        new WorkItem(pkg.group, pkg.artifactId, version, variant, pkg.githubRepo, githubToken)
+        // A variant's own packaging: block, if declared, replaces the package root's entirely —
+        // never merged field-by-field (see PackagingSpec).
+        PackagingSpec packaging = variant.packaging ?: pkg.packaging
+        new WorkItem(pkg.group, pkg.artifactId, version, variant, pkg.githubRepo, githubToken, packaging)
     }
 
     private static String sourceKind(VariantBinary variant) {

@@ -9,7 +9,9 @@ import java.nio.file.Paths
  * One OS/arch build of a package, as declared under a package's `variant_binaries` list. Its
  * binary comes from a remote {@code url} (downloaded), a local {@code path} (used as-is), or a
  * {@code github_release} (downloaded from a GitHub release asset) — mutually intended
- * alternatives.
+ * alternatives. {@code packaging} (nullable) is this variant's own {@code packaging:} block — see
+ * {@link PackagingSpec} — which, if declared at all, is used in its entirety for this variant
+ * instead of the owning package's root-level block (see {@code ExpandPackageVariants}).
  */
 @EqualsAndHashCode
 class VariantBinary {
@@ -20,15 +22,17 @@ class VariantBinary {
     final String urlTemplate
     final String pathTemplate
     final String githubReleaseTemplate
+    final PackagingSpec packaging
 
     VariantBinary(String os, String arch, String release, String urlTemplate, String pathTemplate = null,
-                  String githubReleaseTemplate = null) {
+                  String githubReleaseTemplate = null, PackagingSpec packaging = null) {
         this.os = os
         this.arch = arch
         this.release = release
         this.urlTemplate = urlTemplate
         this.pathTemplate = pathTemplate
         this.githubReleaseTemplate = githubReleaseTemplate
+        this.packaging = packaging
     }
 
     boolean isDownloadable() {

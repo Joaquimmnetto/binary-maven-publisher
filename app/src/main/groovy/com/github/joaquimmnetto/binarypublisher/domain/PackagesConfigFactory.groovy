@@ -30,7 +30,11 @@ class PackagesConfigFactory {
         boolean versionsFromGithub = versionsNode instanceof Map && versionsNode.from_github
         List<String> versions = versionsFromGithub ? [] : parseVersions(versionsNode)
         List<VariantBinary> variants = ((node?.variant_binaries ?: []) as List<Map>).collect { parseVariant(it) }
-        new PackageDefinition(parts[0], parts[1], versions, variants, node?.github as String, versionsFromGithub)
+        VersionConstraint versionConstraint = (versionsFromGithub && versionsNode.constraint) ?
+                VersionConstraint.parse(versionsNode.constraint as String) : null
+        PackagingSpec packaging = node?.packaging ? PackagingSpec.parse(node.packaging as Map) : null
+        new PackageDefinition(parts[0], parts[1], versions, variants, node?.github as String, versionsFromGithub,
+                versionConstraint, packaging)
     }
 
     private static List<String> parseVersions(Object versionsNode) {
@@ -38,8 +42,9 @@ class PackagesConfigFactory {
     }
 
     private static VariantBinary parseVariant(Map node) {
+        PackagingSpec packaging = node.packaging ? PackagingSpec.parse(node.packaging as Map) : null
         new VariantBinary(node.os as String, node.arch as String, node.release as String,
-                node.url as String, node.path as String, node.github_release as String)
+                node.url as String, node.path as String, node.github_release as String, packaging)
     }
 
     /** Falls back to GITHUB_TOKEN, then GH_TOKEN, if the YAML doesn't declare one. */

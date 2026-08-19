@@ -56,12 +56,12 @@ public class %%%CLASS_NAME%%% {
     }
 
     /** Consumes the first four bytes — callers pass a stream they are about to discard. */
-    public boolean isZipFile(InputStream is) throws IOException {
+    protected boolean isZipFile(InputStream is) throws IOException {
         byte[] b = is.readNBytes(4);
         return b.length == 4 && b[0] == 0x50 && b[1] == 0x4B && b[2] == 0x03 && b[3] == 0x04;
     }
 
-    public void extractZipFile(Path destDir, InputStream zipStream) throws IOException {
+    protected void extractZipFile(Path destDir, InputStream zipStream) throws IOException {
         try (ZipInputStream zipIn = new ZipInputStream(zipStream)) {
             ZipEntry entry;
             while ((entry = zipIn.getNextEntry()) != null) {

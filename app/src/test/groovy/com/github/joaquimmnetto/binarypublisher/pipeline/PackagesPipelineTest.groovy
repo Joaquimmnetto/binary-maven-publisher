@@ -142,6 +142,110 @@ packages:
         verified
     }
 
+    def "packaging single_binary_pattern extracts one file from a tar.gz and bundles it as a plain executable resource"() {
+        given:
+        def tarGz = createTarGz(sourceDir.resolve("mytool.tar.gz"), [
+                "mytool-1.0.0/bin/mytool": "binary payload".bytes,
+                "mytool-1.0.0/README.md" : "docs".bytes,
+        ])
+        def yamlFile = Files.writeString(configDir.resolve("packages.yaml"), """
+packages:
+  com.example:singlebinarytool:
+    versions: ["1.0.0"]
+    packaging:
+      single_binary_pattern: '.*/bin/mytool'
+    variant_binaries:
+      - os: linux
+        arch: x64
+        path: ${tarGz}
+""")
+
+        when:
+        new PackagesPipeline(stagingDir, downloadDir, localRepo).publishAll(PackagesConfigFactory.read(yamlFile))
+
+        then:
+        def jarPath = localRepo.resolve("com/example/singlebinarytool/1.0.0/singlebinarytool-1.0.0-linux-x64.jar")
+        Files.exists(jarPath)
+
+        boolean verified = new JarFile(jarPath.toFile()).withCloseable { jar ->
+            def resourceEntry = jar.getEntry("singlebinarytool-linux-x64-1.0.0")
+            assert resourceEntry != null
+            def bytes = jar.getInputStream(resourceEntry).bytes
+            // single_binary_pattern bundles a plain executable, not a zip
+            assert !(bytes.length >= 4 && bytes[0..3] == [0x50, 0x4B, 0x03, 0x04] as byte[])
+            assert new String(bytes) == "binary payload"
+            true
+        }
+        verified
+    }
+
+    def "packaging include_pattern/ignore_base_dir applies at the package root, and a variant's own packaging block overrides it entirely"() {
+        given:
+        def linuxTarGz = createTarGz(sourceDir.resolve("mytool-linux.tar.gz"), [
+                "mytool-1.0.0/bin/tool.bin": "bin content".bytes,
+                "mytool-1.0.0/bin/tool.exe": "exe content".bytes,
+                "mytool-1.0.0/README.md"   : "docs".bytes,
+        ])
+        def windowsTarGz = createTarGz(sourceDir.resolve("mytool-windows.tar.gz"), [
+                "mytool-1.0.0/bin/tool.exe": "windows exe content".bytes,
+        ])
+        def yamlFile = Files.writeString(configDir.resolve("packages.yaml"), """
+packages:
+  com.example:filteredtool:
+    versions: ["1.0.0"]
+    packaging:
+      ignore_base_dir: true
+      include_pattern: ['.*/bin/.*\\.bin\$']
+    variant_binaries:
+      - os: linux
+        arch: x64
+        path: ${linuxTarGz}
+      - os: windows
+        arch: x64
+        path: ${windowsTarGz}
+        packaging:
+          single_binary_pattern: '.*/tool\\.exe'
+""")
+
+        when:
+        new PackagesPipeline(stagingDir, downloadDir, localRepo).publishAll(PackagesConfigFactory.read(yamlFile))
+
+        then:
+        def installedDir = localRepo.resolve("com/example/filteredtool/1.0.0")
+        def linuxJar = installedDir.resolve("filteredtool-1.0.0-linux-x64.jar")
+        def windowsJar = installedDir.resolve("filteredtool-1.0.0-windows-x64.jar")
+        Files.exists(linuxJar)
+        Files.exists(windowsJar)
+
+        boolean linuxVerified = new JarFile(linuxJar.toFile()).withCloseable { jar ->
+            def resourceEntry = jar.getEntry("filteredtool-linux-x64-1.0.0")
+            assert resourceEntry != null
+            def bytes = jar.getInputStream(resourceEntry).bytes
+            assert bytes[0..3] == [0x50, 0x4B, 0x03, 0x04] as byte[]
+            new ZipInputStream(new ByteArrayInputStream(bytes)).withCloseable { zipIn ->
+                def entry = zipIn.nextEntry
+                assert entry.name == "bin/tool.bin"
+                assert new String(zipIn.readAllBytes()) == "bin content"
+                assert zipIn.nextEntry == null
+            }
+            true
+        }
+
+        boolean windowsVerified = new JarFile(windowsJar.toFile()).withCloseable { jar ->
+            def resourceEntry = jar.getEntry("filteredtool-windows-x64-1.0.0")
+            assert resourceEntry != null
+            def bytes = jar.getInputStream(resourceEntry).bytes
+            // the variant's own single_binary_pattern block replaces the package root's entirely —
+            // not a zip, unlike the linux variant above
+            assert !(bytes.length >= 4 && bytes[0..3] == [0x50, 0x4B, 0x03, 0x04] as byte[])
+            assert new String(bytes) == "windows exe content"
+            true
+        }
+
+        linuxVerified
+        windowsVerified
+    }
+
     def "resolves versions from GitHub and publishes a github_release-sourced variant end to end"() {
         given:
         def fakeReleaseService = new GithubReleaseService() {
@@ -267,6 +371,99 @@ packages:
         then:
         noExceptionThrown()
         !Files.exists(localRepo.resolve("com/example/brokengithubtool"))
+        Files.exists(localRepo.resolve("com/example/workingtool/1.0.0/workingtool-1.0.0-linux-x64.jar"))
+    }
+
+    def "narrows GitHub-discovered versions to a versionConstraint range, publishing only the versions in range"() {
+        given:
+        def fakeReleaseService = new GithubReleaseService() {
+            @Override
+            List<String> listReleaseVersions(String repo, String token) {
+                ["3.9.0", "4.0.0", "4.5.2", "5.0.0", "5.1.0"]
+            }
+
+            @Override
+            Path downloadAsset(String repo, com.github.joaquimmnetto.binarypublisher.domain.GithubAssetRef asset,
+                                Path destination, String token) {
+                Files.createDirectories(destination.parent)
+                Files.write(destination, "binary for ${asset.tag}".bytes)
+            }
+        }
+        def yamlFile = Files.writeString(configDir.resolve("packages.yaml"), '''
+packages:
+  com.example:rangedtool:
+    github: octo-org/rangedtool
+    versions:
+      from_github: true
+      constraint: '[4,latest['
+    variant_binaries:
+      - os: linux
+        arch: x64
+        github_release: v%VERSION%/rangedtool-linux
+''')
+        def pipeline = new PackagesPipeline(stagingDir, downloadDir, localRepo,
+                new ResolveGithubVersions(fakeReleaseService), new ExpandPackageVariants(),
+                new FetchVariantBinary(downloadDir, new BinaryDownloadService(), fakeReleaseService))
+
+        when:
+        def errors = pipeline.publishAll(PackagesConfigFactory.read(yamlFile))
+
+        then:
+        errors.isEmpty()
+        def installedDir = localRepo.resolve("com/example/rangedtool")
+        // in range, kept
+        Files.exists(installedDir.resolve("4.0.0/rangedtool-4.0.0-linux-x64.jar"))
+        Files.exists(installedDir.resolve("4.5.2/rangedtool-4.5.2-linux-x64.jar"))
+        Files.exists(installedDir.resolve("5.0.0/rangedtool-5.0.0-linux-x64.jar"))
+        // below the floor, or the excluded latest itself
+        !Files.exists(installedDir.resolve("3.9.0"))
+        !Files.exists(installedDir.resolve("5.1.0"))
+    }
+
+    def "skips a package altogether, registering an error, when versionConstraint is declared but a version is not valid semver"() {
+        given:
+        def fakeReleaseService = new GithubReleaseService() {
+            @Override
+            List<String> listReleaseVersions(String repo, String token) {
+                ["4.0.0", "not-a-version"]
+            }
+        }
+        def yamlFile = Files.writeString(configDir.resolve("packages.yaml"), '''
+packages:
+  com.example:nonsemvertool:
+    github: octo-org/nonsemvertool
+    versions:
+      from_github: true
+      constraint: '[4,latest['
+    variant_binaries:
+      - os: linux
+        arch: x64
+        github_release: v%VERSION%/nonsemvertool-linux
+  com.example:workingtool:
+    versions: ["1.0.0"]
+    variant_binaries:
+      - os: linux
+        arch: x64
+        url: https://example.org/workingtool-%VERSION%-%OS%-%ARCH%.bin
+''')
+        def fakeDownloadService = new BinaryDownloadService() {
+            @Override
+            Path download(URI source, Path destination) {
+                Files.createDirectories(destination.parent)
+                Files.write(destination, "fake binary for ${source}".bytes)
+            }
+        }
+        def pipeline = new PackagesPipeline(stagingDir, downloadDir, localRepo,
+                new ResolveGithubVersions(fakeReleaseService), new ExpandPackageVariants(),
+                new FetchVariantBinary(downloadDir, fakeDownloadService))
+
+        when:
+        def errors = pipeline.publishAll(PackagesConfigFactory.read(yamlFile))
+
+        then:
+        errors.size() == 1
+        errors[0].packageName == "com.example:nonsemvertool"
+        !Files.exists(localRepo.resolve("com/example/nonsemvertool"))
         Files.exists(localRepo.resolve("com/example/workingtool/1.0.0/workingtool-1.0.0-linux-x64.jar"))
     }
 

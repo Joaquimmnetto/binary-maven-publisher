@@ -35,7 +35,7 @@ class Main {
 
         def yamlFile = Path.of(yamlArg)
         if (!Files.exists(yamlFile)) {
-            Logger.error "Error: YAML file not found at -> ${yamlFile}"
+            Logger.error "Error: YAML file not found at ${yamlFile}"
             System.exit(1)
         }
 
