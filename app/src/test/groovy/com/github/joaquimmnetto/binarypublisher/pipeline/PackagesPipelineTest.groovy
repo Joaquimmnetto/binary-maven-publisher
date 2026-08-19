@@ -49,7 +49,7 @@ packages:
             }
         }
         def pipeline = new PackagesPipeline(stagingDir, downloadDir, localRepo,
-                new ResolveGithubVersions(), new ExpandPackageVariants(), new FetchVariantBinary(downloadDir, fakeDownloadService))
+                new ResolveGithubVersions(), new ExpandPackageVariants(), new FetchVariantBinary(downloadDir, true, fakeDownloadService))
 
         when:
         pipeline.publishAll(PackagesConfigFactory.read(yamlFile))
@@ -278,7 +278,7 @@ packages:
 ''')
         def pipeline = new PackagesPipeline(stagingDir, downloadDir, localRepo,
                 new ResolveGithubVersions(fakeReleaseService), new ExpandPackageVariants(),
-                new FetchVariantBinary(downloadDir, new BinaryDownloadService(), fakeReleaseService))
+                new FetchVariantBinary(downloadDir, true, new BinaryDownloadService(), fakeReleaseService))
 
         when:
         pipeline.publishAll(PackagesConfigFactory.read(yamlFile))
@@ -318,7 +318,7 @@ packages:
 ''')
         def pipeline = new PackagesPipeline(stagingDir, downloadDir, localRepo,
                 new ResolveGithubVersions(), new ExpandPackageVariants(),
-                new FetchVariantBinary(downloadDir, flakyDownloadService))
+                new FetchVariantBinary(downloadDir, true, flakyDownloadService))
 
         when:
         pipeline.publishAll(PackagesConfigFactory.read(yamlFile))
@@ -363,7 +363,7 @@ packages:
         }
         def pipeline = new PackagesPipeline(stagingDir, downloadDir, localRepo,
                 new ResolveGithubVersions(flakyReleaseService), new ExpandPackageVariants(),
-                new FetchVariantBinary(downloadDir, fakeDownloadService))
+                new FetchVariantBinary(downloadDir, true, fakeDownloadService))
 
         when:
         pipeline.publishAll(PackagesConfigFactory.read(yamlFile))
@@ -403,7 +403,7 @@ packages:
 ''')
         def pipeline = new PackagesPipeline(stagingDir, downloadDir, localRepo,
                 new ResolveGithubVersions(fakeReleaseService), new ExpandPackageVariants(),
-                new FetchVariantBinary(downloadDir, new BinaryDownloadService(), fakeReleaseService))
+                new FetchVariantBinary(downloadDir, true, new BinaryDownloadService(), fakeReleaseService))
 
         when:
         def errors = pipeline.publishAll(PackagesConfigFactory.read(yamlFile))
@@ -455,7 +455,7 @@ packages:
         }
         def pipeline = new PackagesPipeline(stagingDir, downloadDir, localRepo,
                 new ResolveGithubVersions(fakeReleaseService), new ExpandPackageVariants(),
-                new FetchVariantBinary(downloadDir, fakeDownloadService))
+                new FetchVariantBinary(downloadDir, true, fakeDownloadService))
 
         when:
         def errors = pipeline.publishAll(PackagesConfigFactory.read(yamlFile))
@@ -488,7 +488,7 @@ packages:
             }
         }
         def pipeline = new PackagesPipeline(stagingDir, downloadDir, localRepo,
-                new ResolveGithubVersions(), new ExpandPackageVariants(), new FetchVariantBinary(downloadDir, fakeDownloadService))
+                new ResolveGithubVersions(), new ExpandPackageVariants(), new FetchVariantBinary(downloadDir, true, fakeDownloadService))
 
         when:
         pipeline.publishAll(PackagesConfigFactory.read(yamlFile))

@@ -32,26 +32,27 @@ class Logger {
 
     static void info(String message) {
         if (!silent) {
-            System.out.println(format(message))
+            System.out.println(format("I", message))
         }
     }
 
     static void verbose(String message) {
         if (!silent && verboseEnabled) {
-            System.out.println(format(message))
+            System.out.println(format("V", message))
         }
     }
 
     static void error(String message) {
-        System.err.println(format(message))
+        System.err.println(format("E", message))
     }
 
     /** A logger that prefixes every message with {@code [tag]}, e.g. the package being processed. */
     static TaggedLogger withTag(String tag) {
-        new TaggedLogger(tag)
+        return new TaggedLogger(tag)
     }
 
-    private static String format(String message) {
-        timestamps ? "${Instant.now()} ${message}" : message
+    private static String format(String level, String message) {
+        def levelMessage = "[$level] $message"
+        return timestamps ? "${Instant.now()} ${levelMessage}" : levelMessage
     }
 }

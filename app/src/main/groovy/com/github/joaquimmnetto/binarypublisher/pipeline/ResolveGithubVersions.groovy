@@ -29,23 +29,23 @@ class ResolveGithubVersions {
     private PackageDefinition resolvePackage(PackageDefinition pkg, String githubToken) {
         TaggedLogger logger = Logger.withTag("${pkg.group}:${pkg.artifactId}")
         if (!pkg.versionsFromGithub) {
-            logger.verbose "-> Using explicit versions: ${pkg.versions}"
+            logger.verbose "Using explicit versions: ${pkg.versions}"
             return pkg
         }
         if (!pkg.githubRepo) {
-            logger.info "-> Skipping GitHub version discovery — no github repo configured"
+            logger.info "Skipping GitHub version discovery — no github repo configured"
             return pkg
         }
         try {
             List<String> versions = releaseService.listReleaseVersions(pkg.githubRepo, githubToken)
-            logger.info "-> Discovered ${versions.size()} version(s) from GitHub releases for ${pkg.githubRepo}"
-            logger.verbose "-> Discovered versions: ${versions}"
+            logger.info "Discovered ${versions.size()} version(s) from GitHub releases for ${pkg.githubRepo}"
+            logger.verbose "Discovered versions: ${versions}"
             return pkg.withVersions(versions)
         } catch (Exception e) {
             // One repo's GitHub API failure (rate limit, network error, ...) must not abort
             // version discovery for every other package — leave this one with no versions,
             // which ExpandPackageVariants already skips (logged) rather than failing the run.
-            logger.error "-> Failed to discover versions from ${pkg.githubRepo}: ${e.class.simpleName}: ${e.message}"
+            logger.error "Failed to discover versions from ${pkg.githubRepo}: ${e.class.simpleName}: ${e.message}"
             return pkg
         }
     }

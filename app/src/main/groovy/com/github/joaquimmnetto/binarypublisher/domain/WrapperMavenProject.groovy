@@ -29,7 +29,7 @@ class WrapperMavenProject {
     }
 
     String getFullIdentifier() {
-        return "${group}:${artifactId}:${classifier}"
+        return "${group}:${artifactId}:${version}:${classifier}"
     }
 
     Path getMvnTargetDir() {

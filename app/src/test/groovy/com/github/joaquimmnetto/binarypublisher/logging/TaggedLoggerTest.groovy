@@ -31,7 +31,7 @@ class TaggedLoggerTest extends Specification {
         Logger.withTag("nodejs").info("hello")
 
         then:
-        out.toString().trim() == "[nodejs] hello"
+        out.toString().trim() == "[I] [nodejs] hello"
     }
 
     def "error prints the tag in brackets before the message, to stderr"() {
@@ -39,7 +39,7 @@ class TaggedLoggerTest extends Specification {
         Logger.withTag("nodejs").error("boom")
 
         then:
-        err.toString().trim() == "[nodejs] boom"
+        err.toString().trim() == "[E] [nodejs] boom"
         out.toString().isEmpty()
     }
 
@@ -62,7 +62,7 @@ class TaggedLoggerTest extends Specification {
         Logger.withTag("nodejs").error("boom")
 
         then:
-        err.toString().trim() == "[nodejs] boom"
+        err.toString().trim() == "[E] [nodejs] boom"
     }
 
     def "timestamp is printed before the tag, and the tag before the message"() {
@@ -75,7 +75,7 @@ class TaggedLoggerTest extends Specification {
         then:
         def line = out.toString().trim()
         line =~ ISO_TIMESTAMP_PREFIX
-        line.endsWith("[nodejs] hello")
+        line.endsWith("[I] [nodejs] hello")
     }
 
     def "verbose prints the tag in brackets before the message, once enabled"() {
@@ -86,7 +86,7 @@ class TaggedLoggerTest extends Specification {
         Logger.withTag("nodejs").verbose("details")
 
         then:
-        out.toString().trim() == "[nodejs] details"
+        out.toString().trim() == "[V] [nodejs] details"
     }
 
     def "verbose is suppressed by default, same as the untagged logger"() {

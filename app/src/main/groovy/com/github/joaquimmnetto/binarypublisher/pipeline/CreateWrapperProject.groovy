@@ -31,19 +31,45 @@ class CreateWrapperProject {
         this.stagingDir = stagingDir
     }
 
-    WrapperMavenProject crateMavenProject(ResolvedPackageBinary resolved) {
-        String stagingName = resolved.stagingName()
-        Path projectDir = stagingDir.resolve(stagingName)
-        TaggedLogger logger = Logger.withTag("${resolved.group}:${resolved.artifactId}:${resolved.classifier}")
-        logger.verbose "-> Scaffolding project at ${projectDir} (staging name ${stagingName})"
+    static String asPackageName(String name) {
+        if (!name?.trim()) {
+            throw new IllegalArgumentException("package name cannot be blank")
+        }
+        String normalized = name.toLowerCase(Locale.ROOT)
+                .replaceAll(/[^a-z0-9._]/, '.')
+                .replaceAll(/\.+/, '.')
+                .replaceAll(/^\.|\.$/, '')
+        List<String> segments = normalized.split(/\./).findAll { it }.collect { sanitizePackageSegment(it) }
+        if (segments.isEmpty()) {
+            throw new IllegalArgumentException("no valid Java package segments in: ${name}")
+        }
+        return segments.join('.')
+    }
 
-        applyResource(projectDir, stagingName, resolved.binaryPath, logger)
+    private static String sanitizePackageSegment(String segment) {
+        String cleaned = segment.replaceAll(/[^a-z0-9_]/, '_')
+        if (cleaned.isEmpty()) {
+            return '_'
+        }
+        if (cleaned[0].isNumber()) {
+            cleaned = "_${cleaned}"
+        }
+        return cleaned
+    }
+
+    WrapperMavenProject crateMavenProject(ResolvedPackageBinary resolved) {
+        String name = resolved.artifactId
+        Path projectDir = stagingDir.resolve(resolved.stagingName())
+        TaggedLogger logger = Logger.withTag("${resolved.group}:${resolved.artifactId}:${resolved.version}:${resolved.classifier}")
+        logger.verbose "Scaffolding project at ${projectDir} (name ${name})"
+
+        applyResource(projectDir, name, resolved.binaryPath, logger)
         Path pomPath = applyPom(projectDir, resolved, logger)
-        applyEntrypoint(projectDir, stagingName, resolved, logger)
+        applyEntrypoint(projectDir, name, resolved, logger)
 
         return new WrapperMavenProject(projectDir, pomPath,
                 resolved.group, resolved.artifactId, resolved.version, resolved.classifier,
-                stagingName)
+                resolved.stagingName())
     }
 
     private static void applyResource(Path projectDir, String resourceName, Path resourcePath, TaggedLogger logger) {
@@ -53,10 +79,10 @@ class CreateWrapperProject {
         Path destination = resourcesDir(projectDir).resolve(resourceName)
         Files.createDirectories(destination.parent)
         if (Files.isDirectory(resourcePath)) {
-            logger.verbose "-> Bundling directory resource ${resourcePath} as zipped ${destination}"
+            logger.verbose "Bundling directory resource ${resourcePath} as zipped ${destination}"
             createZip(resourcePath, destination)
         } else {
-            logger.verbose "-> Bundling file resource ${resourcePath} as ${destination}"
+            logger.verbose "Bundling file resource ${resourcePath} as ${destination}"
             Files.copy(resourcePath, destination, StandardCopyOption.REPLACE_EXISTING)
             destination.toFile().setExecutable(true)
         }
@@ -82,33 +108,36 @@ class CreateWrapperProject {
         pomPath.toFile().withWriter('UTF-8') { writer ->
             new MavenXpp3Writer().write(writer, model)
         }
-        logger.verbose "-> Generated pom.xml at ${pomPath}"
+        logger.verbose "Generated pom.xml at ${pomPath}"
         return pomPath
     }
 
     private static void applyEntrypoint(Path projectDir, String stagingName, ResolvedPackageBinary resolved,
                                          TaggedLogger logger) {
-        String className = "${asClassName(stagingName)}WrapperMain"
-        Path entrypointJavaFile = sourceMainDir(projectDir, resolved.group).resolve("${className}.java")
+        String className = "${asClassName(stagingName)}JarInstaller"
+        String packageName = asPackageName("${resolved.group}.${resolved.artifactId}")
+        Path entrypointJavaFile = sourceMainDir(projectDir, packageName).resolve("${className}.java")
         String mainTemplatedStr = CreateWrapperProject.classLoader.getResourceAsStream("BinaryWrapperMain.java").text
         Files.createDirectories(entrypointJavaFile.parent)
         entrypointJavaFile.toFile().createNewFile()
         entrypointJavaFile.text = mainTemplatedStr
                 .replaceAll("%%%CLASS_NAME%%%", className)
+                .replaceAll("%%%JAVA_PACKAGE_NAME%%%", packageName)
                 .replaceAll("%%%PACKAGE_GROUP%%%", resolved.group)
                 .replaceAll("%%%PACKAGE_NAME%%%", stagingName)
                 .replaceAll("%%%PACKAGE_VERSION%%%", resolved.version)
+                .replaceAll("%%%PACKAGE_CLASSIFIER%%%", resolved.classifier)
                 .replaceAll("%%%PACKAGED_RESOURCES_STRARRAY%%%", "\"${stagingName}\"")
-        logger.verbose "-> Generated wrapper class ${className} at ${entrypointJavaFile}"
+        logger.verbose "Generated wrapper class ${className} at ${entrypointJavaFile}"
     }
 
     private static Path resourcesDir(Path projectDir) {
         projectDir.resolve("src").resolve("main").resolve("resources")
     }
 
-    private static Path sourceMainDir(Path projectDir, String group) {
+    private static Path sourceMainDir(Path projectDir, String packageName) {
         projectDir.resolve("src").resolve("main").resolve("java")
-                .resolve(group.split("\\.").collect { it }.join(File.separator))
+                .resolve(packageName.replace('.', File.separator))
     }
 
     private static String asClassName(String str) {

@@ -32,7 +32,7 @@ class ExpandPackageVariants {
     private List<WorkItem> expandPackage(PackageDefinition pkg, String githubToken) {
         TaggedLogger logger = Logger.withTag("${pkg.group}:${pkg.artifactId}")
         if (pkg.versions.isEmpty()) {
-            logger.info "-> Skipping — no explicit versions configured"
+            logger.info "Skipping — no explicit versions configured"
             return []
         }
         pkg.versions.collectMany { version -> expandVersion(pkg, version, githubToken, logger) }
@@ -46,10 +46,10 @@ class ExpandPackageVariants {
     private static WorkItem expandVariant(PackageDefinition pkg, String version, VariantBinary variant,
                                            String githubToken, TaggedLogger logger) {
         if (!variant.local && !variant.hasRemoteSource()) {
-            logger.info "-> Skipping ${variant.classifier()} — no url, path, or github_release configured"
+            logger.info "Skipping ${variant.classifier()} — no url, path, or github_release configured"
             return null
         }
-        logger.verbose "-> Including ${variant.classifier()}:${version} (sources: ${sourceKind(variant)})"
+        logger.verbose "Including ${variant.classifier()}:${version} (sources: ${sourceKind(variant)})"
         // A variant's own packaging: block, if declared, replaces the package root's entirely —
         // never merged field-by-field (see PackagingSpec).
         PackagingSpec packaging = variant.packaging ?: pkg.packaging

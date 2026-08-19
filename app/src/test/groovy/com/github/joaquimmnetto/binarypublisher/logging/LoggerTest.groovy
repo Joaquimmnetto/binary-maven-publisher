@@ -69,7 +69,7 @@ class LoggerTest extends Specification {
         Logger.info("hello")
 
         then:
-        out.toString().trim() == "hello"
+        out.toString().trim() == "[I] hello"
     }
 
     def "info is prefixed with an ISO timestamp when enabled"() {
@@ -82,7 +82,7 @@ class LoggerTest extends Specification {
         then:
         def line = out.toString().trim()
         line =~ ISO_TIMESTAMP_PREFIX
-        line.endsWith("hello")
+        line.endsWith("[I] hello")
     }
 
     def "error is prefixed with an ISO timestamp when enabled"() {
@@ -95,7 +95,7 @@ class LoggerTest extends Specification {
         then:
         def line = err.toString().trim()
         line =~ ISO_TIMESTAMP_PREFIX
-        line.endsWith("boom")
+        line.endsWith("[E] boom")
     }
 
     def "withTag returns a TaggedLogger"() {
@@ -149,6 +149,6 @@ class LoggerTest extends Specification {
         then:
         def line = out.toString().trim()
         line =~ ISO_TIMESTAMP_PREFIX
-        line.endsWith("details")
+        line.endsWith("[V] details")
     }
 }

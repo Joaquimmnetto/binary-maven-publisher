@@ -1,7 +1,6 @@
 package com.github.joaquimmnetto.binarypublisher.pipeline
 
 import com.github.joaquimmnetto.binarypublisher.domain.GithubAssetRef
-import com.github.joaquimmnetto.binarypublisher.domain.ResolvedPackageBinary
 import com.github.joaquimmnetto.binarypublisher.domain.VariantBinary
 import com.github.joaquimmnetto.binarypublisher.domain.VariantRemoteSource
 import com.github.joaquimmnetto.binarypublisher.domain.WorkItem
@@ -32,29 +31,40 @@ class FetchVariantBinaryTest extends Specification {
                 new VariantBinary("linux", "x64", null, null, binaryFile.toString()))
 
         when:
-        Optional<ResolvedPackageBinary> result = new FetchVariantBinary(downloadDir, explodingDownloadService).fetch(item)
+        def resolved = fetchResolved(stage(downloadDir, explodingDownloadService), item)
 
         then:
-        result.present
-        with(result.get()) {
-            binaryPath == binaryFile
-            group == "com.example"
-            artifactId == "mytool"
-            version == "1.0.0"
-            classifier == "linux-x64"
-        }
+        resolved.binaryPath == binaryFile
+        resolved.group == "com.example"
+        resolved.artifactId == "mytool"
+        resolved.version == "1.0.0"
+        resolved.classifier == "linux-x64"
     }
 
-    def "returns empty for a local-path variant whose file does not exist on disk"() {
+    def "returns empty for a local-path variant whose file does not exist when ignoring missing sources"() {
         given:
         def item = new WorkItem("com.example", "mytool", "1.0.0",
                 new VariantBinary("linux", "x64", null, null, sourceDir.resolve("missing").toString()))
 
         when:
-        Optional<ResolvedPackageBinary> result = new FetchVariantBinary(downloadDir).fetch(item)
+        def result = stage(downloadDir).fetch(item)
 
         then:
-        !result.present
+        result.empty
+    }
+
+    def "throws when a local-path variant's file does not exist and missing sources are not ignored"() {
+        given:
+        def item = new WorkItem("com.example", "mytool", "1.0.0",
+                new VariantBinary("linux", "x64", null, null, sourceDir.resolve("missing").toString()))
+
+        when:
+        stage(downloadDir, new BinaryDownloadService(), new GithubReleaseService(), false).fetch(item)
+
+        then:
+        def ex = thrown(IllegalArgumentException)
+        ex.message.contains("local path")
+        ex.message.contains("does not exist")
     }
 
     def "downloads a url variant to a destination scoped by artifactId/version/classifier"() {
@@ -70,7 +80,7 @@ class FetchVariantBinaryTest extends Specification {
                 new VariantBinary("linux", "x64", null, "https://example.org/mytool.bin"))
 
         when:
-        def resolved = new FetchVariantBinary(downloadDir, fakeDownloadService).fetch(item).get()
+        def resolved = fetchResolved(stage(downloadDir, fakeDownloadService), item)
 
         then:
         resolved.classifier == "linux-x64"
@@ -88,10 +98,10 @@ class FetchVariantBinaryTest extends Specification {
                 new WorkItem("com.example", "nodejs", "1.0.0",
                         new VariantBinary("windows", "x64", null, null, windowsBinary.toString())),
         ]
-        def fetchStage = new FetchVariantBinary(downloadDir)
+        def fetchStage = stage(downloadDir)
 
         when:
-        def resolved = items.collect { fetchStage.fetch(it)*.get() }
+        def resolved = items.collect { fetchResolved(fetchStage, it) }
 
         then:
         resolved.every { it.artifactId == "nodejs" }
@@ -118,7 +128,7 @@ class FetchVariantBinaryTest extends Specification {
                 "octo-org/example-cli", "ghp_exampleToken")
 
         when:
-        def resolved = new FetchVariantBinary(downloadDir, new BinaryDownloadService(), fakeGithubReleaseService).fetch(item).get()
+        def resolved = fetchResolved(stage(downloadDir, new BinaryDownloadService(), fakeGithubReleaseService), item)
 
         then:
         capturedRepo == "octo-org/example-cli"
@@ -147,7 +157,7 @@ class FetchVariantBinaryTest extends Specification {
         }
 
         when:
-        def resolved = new FetchVariantBinary(downloadDir, explodingDownloadService).fetch(item).get()
+        def resolved = fetchResolved(stage(downloadDir, explodingDownloadService), item)
 
         then:
         resolved.binaryPath == cachedFile
@@ -171,7 +181,7 @@ class FetchVariantBinaryTest extends Specification {
         }
 
         when:
-        def resolved = new FetchVariantBinary(downloadDir, new BinaryDownloadService(), explodingGithubReleaseService).fetch(item).get()
+        def resolved = fetchResolved(stage(downloadDir, new BinaryDownloadService(), explodingGithubReleaseService), item)
 
         then:
         resolved.binaryPath == cachedFile
@@ -200,7 +210,7 @@ class FetchVariantBinaryTest extends Specification {
         }
 
         when:
-        def resolved = new FetchVariantBinary(downloadDir, fakeDownloadService).fetch(item).get()
+        def resolved = fetchResolved(stage(downloadDir, fakeDownloadService), item)
 
         then:
         attempt == 2
@@ -232,14 +242,14 @@ class FetchVariantBinaryTest extends Specification {
         }
 
         when:
-        def resolved = new FetchVariantBinary(downloadDir, fakeDownloadService, fakeGithubReleaseService).fetch(item).get()
+        def resolved = fetchResolved(stage(downloadDir, fakeDownloadService, fakeGithubReleaseService), item)
 
         then:
         resolved.binaryPath.fileName.toString() == "examplecli-x86_64-unknown-linux-musl"
         resolved.binaryPath.text == "from github"
     }
 
-    def "returns empty when every remote source fails"() {
+    def "returns empty when every remote source fails and missing sources are ignored"() {
         given:
         def sources = [
                 VariantRemoteSource.url("https://example.org/a.bin"),
@@ -255,9 +265,43 @@ class FetchVariantBinaryTest extends Specification {
         }
 
         when:
-        Optional<ResolvedPackageBinary> result = new FetchVariantBinary(downloadDir, fakeDownloadService).fetch(item)
+        def result = stage(downloadDir, fakeDownloadService).fetch(item)
 
         then:
-        !result.present
+        result.empty
+    }
+
+    def "throws when every remote source fails and missing sources are not ignored"() {
+        given:
+        def sources = [
+                VariantRemoteSource.url("https://example.org/a.bin"),
+                VariantRemoteSource.url("https://example.org/b.bin"),
+        ]
+        def item = new WorkItem("com.example", "mytool", "1.0.0",
+                new VariantBinary("linux", "x64", null, null, sources))
+        def fakeDownloadService = new BinaryDownloadService() {
+            @Override
+            Path download(URI source, Path destination) {
+                throw new IllegalStateException("HTTP 404")
+            }
+        }
+
+        when:
+        stage(downloadDir, fakeDownloadService, new GithubReleaseService(), false).fetch(item)
+
+        then:
+        def ex = thrown(IllegalArgumentException)
+        ex.message.startsWith("All 2 remote source(s) failed:")
+    }
+
+    private static FetchVariantBinary stage(Path downloadDir,
+                                            BinaryDownloadService downloadService = new BinaryDownloadService(),
+                                            GithubReleaseService githubReleaseService = new GithubReleaseService(),
+                                            boolean ignoreMissingSources = true) {
+        new FetchVariantBinary(downloadDir, ignoreMissingSources, downloadService, githubReleaseService)
+    }
+
+    private static def fetchResolved(FetchVariantBinary stage, WorkItem item) {
+        stage.fetch(item).get()
     }
 }

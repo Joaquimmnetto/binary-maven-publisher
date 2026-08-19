@@ -156,7 +156,7 @@ packages:
         def lines = captured.toString().readLines().findAll { !it.isBlank() }
         !lines.isEmpty()
         lines.every { it =~ /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\S* / }
-        lines.any { it.contains("[com.joaquimmnetto.test.yaml:timestamptool:linux-x64]") }
+        lines.any { it.contains("[com.joaquimmnetto.test.yaml:timestamptool:1.0.0:linux-x64]") }
 
         def installedDir = localRepo.resolve("com/joaquimmnetto/test/yaml/timestamptool/1.0.0")
         Files.exists(installedDir.resolve("timestamptool-1.0.0-linux-x64.jar"))
@@ -196,8 +196,8 @@ packages:
                    "--cache-dir", cacheDir.toString()] as String[])
 
         then:
-        !captured.toString().contains("-> Starting fetch")
-        !captured.toString().contains("-> Compiling")
+        !captured.toString().contains("Starting fetch")
+        !captured.toString().contains("Compiling")
 
         def installedDir = localRepo.resolve("com/joaquimmnetto/test/yaml/quiettool/1.0.0")
         Files.exists(installedDir.resolve("quiettool-1.0.0-linux-x64.jar"))
@@ -239,12 +239,11 @@ packages:
         def output = captured.toString()
         // A breadcrumb from each of: PackagesPipeline, FetchVariantBinary, NormalizeArchive,
         // ScaffoldWrapperProject, CompileAndJarProject, and PublishArtifact.
-        output.contains("-> Starting fetch")
-        output.contains("-> Destination:")
+        output.contains("Starting fetch")
         output.contains("is not a convertible archive, using as-is")
-        output.contains("-> Generated pom.xml at")
-        output.contains("-> Compiling 1 java source file(s)")
-        output.contains("-> Installing com.joaquimmnetto.test.yaml:verbosetool")
+        output.contains("Generated pom.xml at")
+        output.contains("Compiling 1 java source file(s)")
+        output.contains("Installing com.joaquimmnetto.test.yaml:verbosetool")
 
         def installedDir = localRepo.resolve("com/joaquimmnetto/test/yaml/verbosetool/1.0.0")
         Files.exists(installedDir.resolve("verbosetool-1.0.0-linux-x64.jar"))

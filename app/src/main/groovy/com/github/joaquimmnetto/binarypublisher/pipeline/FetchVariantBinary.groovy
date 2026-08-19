@@ -5,6 +5,7 @@ import com.github.joaquimmnetto.binarypublisher.domain.ResolvedPackageBinary
 import com.github.joaquimmnetto.binarypublisher.domain.VariantBinary
 import com.github.joaquimmnetto.binarypublisher.domain.VariantRemoteSource
 import com.github.joaquimmnetto.binarypublisher.domain.WorkItem
+import com.github.joaquimmnetto.binarypublisher.exceptions.PackageConversionException
 import com.github.joaquimmnetto.binarypublisher.logging.Logger
 import com.github.joaquimmnetto.binarypublisher.logging.TaggedLogger
 
@@ -28,12 +29,14 @@ import java.nio.file.Path
 class FetchVariantBinary {
 
     private final Path downloadDir
+    private final boolean ignoreMissingSources
     private final BinaryDownloadService downloadService
     private final GithubReleaseService githubReleaseService
 
-    FetchVariantBinary(Path downloadDir, BinaryDownloadService downloadService = new BinaryDownloadService(),
+    FetchVariantBinary(Path downloadDir, boolean ignoreMissingSources = true, BinaryDownloadService downloadService = new BinaryDownloadService(),
                         GithubReleaseService githubReleaseService = new GithubReleaseService()) {
         this.downloadDir = downloadDir
+        this.ignoreMissingSources = ignoreMissingSources
         this.downloadService = downloadService
         this.githubReleaseService = githubReleaseService
     }
@@ -43,44 +46,49 @@ class FetchVariantBinary {
         TaggedLogger logger = Logger.withTag(item.fullName)
         if (variant.local) {
             return fetchLocal(item, logger)
+        } else {
+            return fetchRemoteSources(item, logger)
         }
-        return fetchRemoteSources(item, logger)
     }
 
-    private static Optional<ResolvedPackageBinary> fetchLocal(WorkItem item, TaggedLogger logger) {
+    private Optional<ResolvedPackageBinary> fetchLocal(WorkItem item, TaggedLogger logger) {
         String classifier = item.variant.classifier()
         Path binaryPath = item.variant.resolvePath(item.version)
         if (!Files.exists(binaryPath)) {
-            logger.info "-> Skipping ${classifier}:${item.version} — local path ${binaryPath} does not exist"
-            return Optional.empty()
+            logger.error "local path ${binaryPath} does not exist"
+            if(ignoreMissingSources) {
+                return Optional.empty()
+            } else {
+                throw new IllegalArgumentException("local path ${binaryPath} does not exist")
+            }
         }
-        logger.info "-> Using local binary for ${classifier}:${item.version} at ${binaryPath}"
-        logger.verbose "-> ${binaryPath} is ${Files.size(binaryPath)} byte(s)"
+        logger.info "Using local binary for ${classifier}:${item.version} at ${binaryPath}"
+        logger.verbose "${binaryPath} is ${Files.size(binaryPath)} byte(s)"
         return Optional.of(
             new ResolvedPackageBinary(binaryPath, item.group, item.artifactId, item.version, classifier, item.packaging)
         )
     }
 
     private Optional<ResolvedPackageBinary> fetchRemoteSources(WorkItem item, TaggedLogger logger) {
-        String classifier = item.variant.classifier()
         List<VariantRemoteSource> sources = item.variant.remoteSources
-        if (sources.isEmpty()) {
-            logger.info "-> Skipping ${classifier}:${item.version} — no url, path, or github_release configured"
-            return Optional.empty()
-        }
         def failures = []
         for(VariantRemoteSource source : sources) {
             try {
                 def resolved = fetchSingleRemoteSource(item, source, logger)
-                logger.info "-> Resolved using source ${source.kind}: ${source.template}"
+                logger.info "Resolved using source ${source.kind}: ${source.template}"
                 return Optional.of(resolved)
             } catch (Exception e) {
                 failures.add("${source.describe()}: ${e.message}")
-                logger.verbose "-> Source ${source.describe()} has failed: ${e.class.simpleName}: ${e.message}"
+                logger.error "Source ${source.describe()} has failed: ${e.class.simpleName}: ${e.message}"
             }
         }
-        logger.error "-> All ${sources.size()} remote source(s) failed for ${classifier}:${item.version}: ${failures.join('; ')}"
-        return Optional.empty()
+        if(ignoreMissingSources) {
+            return Optional.empty()
+        } else if(sources.empty) {
+            throw new IllegalArgumentException("No remote sources declared")
+        } else {
+            throw new IllegalArgumentException("All ${sources.size()} remote source(s) failed: \n${failures.collect {"\t$it"}join('\n')}")
+        }
     }
 
     private ResolvedPackageBinary fetchSingleRemoteSource(WorkItem item, VariantRemoteSource source,
@@ -98,14 +106,14 @@ class FetchVariantBinary {
                 .resolve(fileName(url))
 
         if (Files.exists(destination)) {
-            logger.info "-> Using cached download for ${classifier}:${item.version} at ${destination}"
+            logger.info "Using cached download for ${classifier}:${item.version} at ${destination}"
             return new ResolvedPackageBinary(destination, item.group, item.artifactId, item.version, classifier, item.packaging)
         }
 
-        logger.info "-> Downloading ${classifier}:${item.version} from ${url}"
-        logger.verbose "-> Destination: ${destination}"
+        logger.info "Downloading ${classifier}:${item.version} from ${url} to ${destination}"
+        logger.verbose "Destination: ${destination}"
         Path binaryPath = downloadService.download(url, destination)
-        logger.verbose "-> Downloaded ${Files.size(binaryPath)} byte(s) to ${binaryPath}"
+        logger.verbose "Downloaded ${Files.size(binaryPath)} byte(s) to ${binaryPath}"
         new ResolvedPackageBinary(binaryPath, item.group, item.artifactId, item.version, classifier, item.packaging)
     }
 
@@ -116,14 +124,14 @@ class FetchVariantBinary {
                 .resolve(asset.assetName)
 
         if (Files.exists(destination)) {
-            logger.info "-> Using cached download for ${classifier}:${item.version} at ${destination}"
+            logger.info "Using cached download for ${classifier}:${item.version} at ${destination}"
             return new ResolvedPackageBinary(destination, item.group, item.artifactId, item.version, classifier, item.packaging)
         }
 
-        logger.info "-> Downloading ${classifier}:${item.version} from GitHub release ${item.githubRepo}@${asset.tag}"
-        logger.verbose "-> Asset: ${asset.assetName}, destination: ${destination}"
+        logger.info "Downloading ${classifier}:${item.version} from GitHub release ${item.githubRepo}@${asset.tag}"
+        logger.verbose "Asset: ${asset.assetName}, destination: ${destination}"
         Path binaryPath = githubReleaseService.downloadAsset(item.githubRepo, asset, destination, item.githubToken)
-        logger.verbose "-> Downloaded ${Files.size(binaryPath)} byte(s) to ${binaryPath}"
+        logger.verbose "Downloaded ${Files.size(binaryPath)} byte(s) to ${binaryPath}"
         new ResolvedPackageBinary(binaryPath, item.group, item.artifactId, item.version, classifier, item.packaging)
     }
 

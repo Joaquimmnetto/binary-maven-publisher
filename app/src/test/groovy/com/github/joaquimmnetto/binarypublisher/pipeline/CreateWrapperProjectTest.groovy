@@ -34,7 +34,11 @@ class CreateWrapperProjectTest extends Specification {
 
         Files.exists(project.pomPath)
         Files.exists(project.projectDir.resolve("src/main/resources/mytool-linux-x64-1.0.0"))
-        Files.exists(project.projectDir.resolve("src/main/java/com/example/MytoolLinuxX64100WrapperMain.java"))
+        Files.exists(project.projectDir.resolve(
+                "src/main/java/com/example/mytool/MytoolLinuxX64100JarInstaller.java"))
+        def generated = project.projectDir.resolve(
+                "src/main/java/com/example/mytool/MytoolLinuxX64100JarInstaller.java").text
+        generated.contains("package com.example.mytool;")
 
         // The generated pom must declare the real (plain) Maven artifactId, not the
         // classifier-suffixed staging name — Gradle's module metadata validation rejects a
@@ -66,5 +70,18 @@ class CreateWrapperProjectTest extends Specification {
 
         then:
         thrown(IllegalArgumentException)
+    }
+
+    def "asPackageName normalizes group and artifactId into a valid Java package"() {
+        expect:
+        CreateWrapperProject.asPackageName(input) == expected
+
+        where:
+        input                              | expected
+        "com.example.mytool"               | "com.example.mytool"
+        "COM.Example.My-Tool"              | "com.example.my.tool"
+        "com.joaquimmnetto.binaries:ccache" | "com.joaquimmnetto.binaries.ccache"
+        "bad..segments"                    | "bad.segments"
+        "123numeric"                       | "_123numeric"
     }
 }

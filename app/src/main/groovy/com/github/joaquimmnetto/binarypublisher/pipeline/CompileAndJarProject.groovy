@@ -76,7 +76,7 @@ class CompileAndJarProject {
         if (sources.isEmpty()) {
             throw new IllegalStateException("no java sources found under $sourceDir")
         }
-        logger.verbose "-> Compiling ${sources.size()} java source file(s) from ${sourceDir}"
+        logger.verbose "Compiling ${sources.size()} java source file(s) from ${sourceDir}"
 
         def diagnostics = new DiagnosticCollector<JavaFileObject>()
         def compilerFileManager = compiler.getStandardFileManager(diagnostics, Locale.default, Charset.defaultCharset())
@@ -108,7 +108,7 @@ class CompileAndJarProject {
     }
 
     protected static void writeJar(Path classesDir, Path jar, TaggedLogger logger) {
-        logger.verbose "-> Writing jar to ${jar}"
+        logger.verbose "Writing jar to ${jar}"
         def manifest = new Manifest()
         manifest.mainAttributes.put(Attributes.Name.MANIFEST_VERSION, "1.0")
         // No Main-Class: the generated wrapper is a library for its consumer to call, not a CLI.

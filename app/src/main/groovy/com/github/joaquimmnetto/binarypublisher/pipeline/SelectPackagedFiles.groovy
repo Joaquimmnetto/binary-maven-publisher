@@ -45,14 +45,14 @@ class SelectPackagedFiles {
         if (!packaging) {
             return resolved
         }
-        TaggedLogger logger = Logger.withTag("${resolved.group}:${resolved.artifactId}:${resolved.classifier}")
+        TaggedLogger logger = Logger.withTag("${resolved.group}:${resolved.artifactId}:${resolved.version}:${resolved.classifier}")
         if (Files.isDirectory(resolved.binaryPath)) {
             return selectFromDirectory(resolved, packaging, logger)
         }
         if (isZip(resolved.binaryPath)) {
             return selectFromZip(resolved, packaging, logger)
         }
-        logger.verbose "-> ${resolved.binaryPath} is a plain file — nothing for packaging config to select from, using as-is"
+        logger.verbose "${resolved.binaryPath} is a plain file — nothing for packaging config to select from, using as-is"
         return resolved
     }
 
@@ -80,7 +80,7 @@ class SelectPackagedFiles {
             Files.createDirectories(destination.parent)
             Files.copy(match.entry, destination, StandardCopyOption.REPLACE_EXISTING)
             destination.toFile().setExecutable(true)
-            logger.verbose "-> single_binary_pattern matched '${match.name}'; extracted as executable ${destination}"
+            logger.verbose "single_binary_pattern matched '${match.name}'; extracted as executable ${destination}"
             return resolved.cloneWithBinaryPath(destination)
         }
 
@@ -99,7 +99,7 @@ class SelectPackagedFiles {
                 zipOut.closeEntry()
             }
         }
-        logger.verbose "-> packaging config kept ${filtered.size()} of ${dirEntries.size()} file(s) into ${destination}"
+        logger.verbose "packaging config kept ${filtered.size()} of ${dirEntries.size()} file(s) into ${destination}"
         return resolved.cloneWithBinaryPath(destination)
     }
 
@@ -123,7 +123,7 @@ class SelectPackagedFiles {
                     Files.copy(is, destination, StandardCopyOption.REPLACE_EXISTING)
                 }
                 destination.toFile().setExecutable(true)
-                logger.verbose "-> single_binary_pattern matched entry '${singleBinEntry.name}'; extracted as executable ${destination}"
+                logger.verbose "single_binary_pattern matched entry '${singleBinEntry.name}'; extracted as executable ${destination}"
                 return resolved.cloneWithBinaryPath(destination)
             }
 
@@ -143,7 +143,7 @@ class SelectPackagedFiles {
                     zipOut.closeEntry()
                 }
             }
-            logger.verbose "-> packaging config kept ${filtered.size()} of ${entries.size()} entry(ies) into ${destination}"
+            logger.verbose "packaging config kept ${filtered.size()} of ${entries.size()} entry(ies) into ${destination}"
             return resolved.cloneWithBinaryPath(destination)
         }
     }

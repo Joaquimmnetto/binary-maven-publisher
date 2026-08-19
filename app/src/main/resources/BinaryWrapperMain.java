@@ -1,5 +1,4 @@
-//TODO: include os-arch-release on package name, instead of on class name
-package %%%PACKAGE_GROUP%%%;
+package %%%JAVA_PACKAGE_NAME%%%;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -14,6 +13,7 @@ public class %%%CLASS_NAME%%% {
     public static final String PACKAGE_GROUP = "%%%PACKAGE_GROUP%%%";
     public static final String PACKAGE_NAME = "%%%PACKAGE_NAME%%%";
     public static final String PACKAGE_VERSION = "%%%PACKAGE_VERSION%%%";
+    public static final String PACKAGE_CLASSIFIER = "%%%PACKAGE_CLASSIFIER%%%";
 
     public static final String[] PACKAGED_RESOURCES = new String[] {
         %%%PACKAGED_RESOURCES_STRARRAY%%%

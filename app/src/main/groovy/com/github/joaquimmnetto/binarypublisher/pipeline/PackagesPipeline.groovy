@@ -72,24 +72,24 @@ class PackagesPipeline {
     private Optional<PackageConversionException> publishOne(WorkItem item) {
         def logger = Logger.withTag(item.fullName)
         try {
-            logger.verbose("-> Starting fetch (${item.version})")
+            logger.verbose("Starting fetch (${item.version})")
             def resolvedBinary = fetchStage.fetch(item)
-            if (!resolvedBinary.present) {
-                logger.verbose "-> Fetch returned nothing, skipping this item"
-                return Optional.of(new PackageConversionException(item.fullName, "Fetch returned nothing, skipping this item"))
+            if(resolvedBinary.empty) {
+                logger.info("Could not resolve sources")
+                return Optional.empty()
             }
-            logger.verbose("-> Starting normalize")
+            logger.verbose("Starting normalize")
             def normalizedBinary = normalizeStage.normalizeToZip(resolvedBinary.get())
-            logger.verbose("-> Starting select packaged files")
+            logger.verbose("Starting select packaged files")
             def packagedBinary = packagingStage.select(normalizedBinary)
-            logger.verbose("-> Starting create maven project stage")
+            logger.verbose("Starting create maven project stage")
             def wrapperProject = projectStage.crateMavenProject(packagedBinary)
-            logger.verbose("-> Starting compile JAR")
+            logger.verbose("Starting compile JAR")
             def jar = compileStage.compile(wrapperProject)
-            logger.verbose("-> Starting publish jar to local maven")
+            logger.verbose("Starting publish jar to local maven")
             publishStage.publishLocal(jar)
         } catch (Exception e) {
-            logger.error("-> Failed to process ${item.version}: ${e.class.simpleName}: ${e.message}")
+            logger.error("Failed to process ${item.version}: ${e.class.simpleName}: ${e.message}")
             e.printStackTrace()
             return Optional.of(new PackageConversionException(item.fullName, e))
         }

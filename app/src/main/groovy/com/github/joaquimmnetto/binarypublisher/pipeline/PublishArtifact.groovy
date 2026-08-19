@@ -74,7 +74,7 @@ class PublishArtifact {
         String artifactId = builtJar.artifactId
         String version = builtJar.version
         String classifier = builtJar.classifier
-        TaggedLogger logger = Logger.withTag(classifier ? "${groupId}:${artifactId}:${classifier}" : "${groupId}:${artifactId}")
+        TaggedLogger logger = Logger.withTag(classifier ? "${groupId}:${artifactId}:${version}:${classifier}" : "${groupId}:${artifactId}:${version}")
         String coordinates = "${groupId}:${artifactId}:${classifier ?: ''}:${version}"
 
         // 1. Initialize Maven Resolver System. It owns connection pools and file locks,
@@ -82,7 +82,7 @@ class PublishArtifact {
         RepositorySystem repoSystem = new RepositorySystemSupplier().get()
         try {
             Path localRepoPath = localRepositoryPath()
-            logger.verbose "-> Using local repository at ${localRepoPath}"
+            logger.verbose "Using local repository at ${localRepoPath}"
             DefaultRepositorySystemSession session = MavenRepositorySystemUtils.newSession()
             session.setLocalRepositoryManager(repoSystem.newLocalRepositoryManager(
                     session, new LocalRepository(localRepoPath.toString())))
@@ -101,7 +101,7 @@ class PublishArtifact {
             // 3. Always install into the local repository — as 'mvn deploy' does, since a
             // remote-only deploy would leave nothing resolvable on this machine. Serialized
             // (see localInstallLock) since the local repo isn't safe for concurrent installs.
-            logger.verbose "-> Installing ${coordinates} (jar+pom) to ${localRepoPath}"
+            logger.verbose "Installing ${coordinates} (jar+pom) to ${localRepoPath}"
             synchronized (localInstallLock) {
                 repoSystem.install(session, new InstallRequest()
                         .addArtifact(jarArtifact)
@@ -113,7 +113,7 @@ class PublishArtifact {
                 return
             }
 
-            logger.verbose "-> Deploying ${coordinates} (jar+pom) to ${remoteMaven}"
+            logger.verbose "Deploying ${coordinates} (jar+pom) to ${remoteMaven}"
             repoSystem.deploy(session, new DeployRequest()
                     .addArtifact(jarArtifact)
                     .addArtifact(pomArtifact)
@@ -187,7 +187,7 @@ class PublishArtifact {
             @Override
             void transferSucceeded(TransferEvent event) {
                 String verb = event.requestType == TransferEvent.RequestType.PUT ? "uploaded" : "downloaded"
-                logger.verbose "-> ${verb} ${event.resource.resourceName}"
+                logger.verbose "${verb} ${event.resource.resourceName}"
             }
 
             @Override

@@ -76,7 +76,7 @@ class FilterPackageVersions {
         List<String> matching = pkg.versions.findAll { version ->
             withinRange(parsedVersions[version], lowerBound, constraint.lowerInclusive, upper, constraint.upperInclusive)
         }
-        logger.info "-> versionConstraint '${constraint.raw}' narrowed versions ${pkg.versions} to ${matching}"
+        logger.info "versionConstraint '${constraint.raw}' narrowed versions ${pkg.versions} to ${matching}"
         pkg.withVersions(matching)
     }
 
@@ -89,7 +89,7 @@ class FilterPackageVersions {
 
     private static PackageDefinition fail(PackageDefinition pkg, List<PackageConversionException> errors,
                                            TaggedLogger logger, String message) {
-        logger.error "-> Skipping package: ${message}"
+        logger.error "Skipping package: ${message}"
         errors << new PackageConversionException("${pkg.group}:${pkg.artifactId}", message)
         return null
     }

@@ -37,13 +37,13 @@ class NormalizeArchive {
     /** Converts {@code resolved}'s archive artifact to zip if it's a convertible archive
      * (tgz, txz, 7z); passes it through otherwise. */
     ResolvedPackageBinary normalizeToZip(ResolvedPackageBinary resolved) {
-        def logger = Logger.withTag("${resolved.group}:${resolved.artifactId}:${resolved.classifier}")
+        def logger = Logger.withTag("${resolved.group}:${resolved.artifactId}:${resolved.version}:${resolved.classifier}")
         if (!isConvertibleArchive(resolved.binaryPath)) {
-            logger.verbose "-> ${resolved.binaryPath} is not a convertible archive, using as-is"
+            logger.verbose "${resolved.binaryPath} is not a convertible archive, using as-is"
             return resolved
         }
         Path destination = resolved.binaryPath.resolveSibling(zipFileName(resolved.binaryPath.fileName.toString()))
-        logger.verbose "-> Converting archive ${resolved.binaryPath} to ${destination}"
+        logger.verbose "Converting archive ${resolved.binaryPath} to ${destination}"
         convertToZip(resolved.binaryPath, destination)
         return resolved.cloneWithBinaryPath(destination)
     }
