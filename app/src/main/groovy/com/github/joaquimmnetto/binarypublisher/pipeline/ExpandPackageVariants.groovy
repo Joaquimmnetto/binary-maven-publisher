@@ -4,9 +4,13 @@ import com.github.joaquimmnetto.binarypublisher.domain.PackageDefinition
 import com.github.joaquimmnetto.binarypublisher.domain.PackagesConfig
 import com.github.joaquimmnetto.binarypublisher.domain.PackagingSpec
 import com.github.joaquimmnetto.binarypublisher.domain.VariantBinary
+import com.github.joaquimmnetto.binarypublisher.domain.VariantRemoteSource
 import com.github.joaquimmnetto.binarypublisher.domain.WorkItem
 import com.github.joaquimmnetto.binarypublisher.logging.Logger
 import com.github.joaquimmnetto.binarypublisher.logging.TaggedLogger
+
+import java.util.stream.Collector
+import java.util.stream.Collectors
 
 /**
  * Expands a {@link PackagesConfig} into a flat list of work items — one per package/version/
@@ -41,11 +45,11 @@ class ExpandPackageVariants {
 
     private static WorkItem expandVariant(PackageDefinition pkg, String version, VariantBinary variant,
                                            String githubToken, TaggedLogger logger) {
-        if (!variant.downloadable && !variant.local && !variant.githubRelease) {
+        if (!variant.local && !variant.hasRemoteSource()) {
             logger.info "-> Skipping ${variant.classifier()} — no url, path, or github_release configured"
             return null
         }
-        logger.verbose "-> Including ${variant.classifier()}:${version} (source: ${sourceKind(variant)})"
+        logger.verbose "-> Including ${variant.classifier()}:${version} (sources: ${sourceKind(variant)})"
         // A variant's own packaging: block, if declared, replaces the package root's entirely —
         // never merged field-by-field (see PackagingSpec).
         PackagingSpec packaging = variant.packaging ?: pkg.packaging
@@ -54,8 +58,13 @@ class ExpandPackageVariants {
 
     private static String sourceKind(VariantBinary variant) {
         if (variant.local) {
-            return "path"
+            return "local"
         }
-        variant.githubRelease ? "github_release" : "url"
+        def sourceKindCount = variant.remoteSources.stream().collect(
+                Collectors.groupingBy { VariantRemoteSource it -> it.kind }
+        ).entrySet()
+        .collect {new Tuple2<>(it.key, it.value.size()) }
+        def sourcesDescription = sourceKindCount.collect { "${it.v2}x${it.v1.name()}"}.join(", ")
+        return sourcesDescription
     }
 }

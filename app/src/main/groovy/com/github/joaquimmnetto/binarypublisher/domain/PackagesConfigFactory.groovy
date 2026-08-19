@@ -29,26 +29,69 @@ class PackagesConfigFactory {
         def versionsNode = node?.versions
         boolean versionsFromGithub = versionsNode instanceof Map && versionsNode.from_github
         List<String> versions = versionsFromGithub ? [] : parseVersions(versionsNode)
-        List<VariantBinary> variants = ((node?.variant_binaries ?: []) as List<Map>).collect { parseVariant(it) }
-        VersionConstraint versionConstraint = (versionsFromGithub && versionsNode.constraint) ?
-                VersionConstraint.parse(versionsNode.constraint as String) : null
+
+        List<Map> rawVariants = (node?.variant_binaries ?: []) as List<Map>
+        List<VariantBinary> variants = rawVariants.collect { parseVariant(it) }
+
+        VersionConstraint versionConstraint =
+                versionsFromGithub && versionsNode instanceof Map && versionsNode.constraint ?
+                    VersionConstraint.parse(versionsNode.constraint as String) :
+                    null
+
         PackagingSpec packaging = node?.packaging ? PackagingSpec.parse(node.packaging as Map) : null
-        new PackageDefinition(parts[0], parts[1], versions, variants, node?.github as String, versionsFromGithub,
+        return new PackageDefinition(parts[0], parts[1], versions, variants, node?.github as String, versionsFromGithub,
                 versionConstraint, packaging)
     }
 
     private static List<String> parseVersions(Object versionsNode) {
-        versionsNode instanceof List ? versionsNode.collect { it.toString() } : []
+        return versionsNode instanceof List ? versionsNode.collect { it.toString() } : []
     }
 
     private static VariantBinary parseVariant(Map node) {
         PackagingSpec packaging = node.packaging ? PackagingSpec.parse(node.packaging as Map) : null
-        new VariantBinary(node.os as String, node.arch as String, node.release as String,
-                node.url as String, node.path as String, node.github_release as String, packaging)
+        List<VariantRemoteSource> remoteSources = parseRemoteSources(node)
+        return new VariantBinary(node.os as String, node.arch as String, node.release as String,
+                node.path as String, remoteSources, packaging)
+    }
+
+    private static List<VariantRemoteSource> parseRemoteSources(Map node) {
+        if (node.sources instanceof List) {
+            return (node.sources as List).collect { parseRemoteSourceEntry(it as Map) }
+        }
+        def githubNode = node.github_release
+        def urlNode = node.url
+        boolean githubIsList = githubNode instanceof List
+        boolean urlIsList = urlNode instanceof List
+        if (githubNode != null && urlNode != null && !githubIsList && !urlIsList) {
+            return [VariantRemoteSource.githubRelease(githubNode as String)]
+        }
+        List<VariantRemoteSource> sources = []
+        if (githubIsList) {
+            (githubNode as List).each { sources.add(VariantRemoteSource.githubRelease(it as String)) }
+        } else if (githubNode != null) {
+            sources.add(VariantRemoteSource.githubRelease(githubNode as String))
+        }
+        if (urlIsList) {
+            (urlNode as List).each { sources.add(VariantRemoteSource.url(it as String)) }
+        } else if (urlNode != null) {
+            sources.add(VariantRemoteSource.url(urlNode as String))
+        }
+        return sources
+    }
+
+    private static VariantRemoteSource parseRemoteSourceEntry(Map entry) {
+        boolean hasUrl = entry.url != null
+        boolean hasGithub = entry.github_release != null
+        if (hasUrl == hasGithub) {
+            throw new IllegalArgumentException(
+                    "each sources entry must declare exactly one of url or github_release, got: ${entry.keySet()}")
+        }
+        return hasUrl ? VariantRemoteSource.url(entry.url as String)
+                : VariantRemoteSource.githubRelease(entry.github_release as String)
     }
 
     /** Falls back to GITHUB_TOKEN, then GH_TOKEN, if the YAML doesn't declare one. */
     private static String resolveGithubToken(Map githubNode) {
-        (githubNode?.token as String) ?: System.getenv("GITHUB_TOKEN") ?: System.getenv("GH_TOKEN")
+        return (githubNode?.token as String) ?: System.getenv("GITHUB_TOKEN") ?: System.getenv("GH_TOKEN")
     }
 }

@@ -74,14 +74,12 @@ class PackagesPipeline {
         try {
             logger.verbose("-> Starting fetch (${item.version})")
             def resolvedBinary = fetchStage.fetch(item)
-            if (resolvedBinary == null) {
+            if (!resolvedBinary.present) {
                 logger.verbose "-> Fetch returned nothing, skipping this item"
-                return Optional.of(
-                        new PackageConversionException(item.fullName, "Fetch returned nothing, skipping this item")
-                )
+                return Optional.of(new PackageConversionException(item.fullName, "Fetch returned nothing, skipping this item"))
             }
             logger.verbose("-> Starting normalize")
-            def normalizedBinary = normalizeStage.normalizeToZip(resolvedBinary)
+            def normalizedBinary = normalizeStage.normalizeToZip(resolvedBinary.get())
             logger.verbose("-> Starting select packaged files")
             def packagedBinary = packagingStage.select(normalizedBinary)
             logger.verbose("-> Starting create maven project stage")

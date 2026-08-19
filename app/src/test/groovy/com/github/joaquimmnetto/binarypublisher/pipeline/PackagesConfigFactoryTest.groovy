@@ -1,6 +1,7 @@
 package com.github.joaquimmnetto.binarypublisher.pipeline
 
 import com.github.joaquimmnetto.binarypublisher.domain.PackagesConfigFactory
+import com.github.joaquimmnetto.binarypublisher.domain.VariantRemoteSource
 import com.github.joaquimmnetto.binarypublisher.domain.VersionConstraint
 import spock.lang.Specification
 import spock.lang.TempDir
@@ -40,7 +41,7 @@ packages:
         nodejs.variants.size() == 2
         nodejs.variants[0].downloadable
         nodejs.variants[0].classifier() == "linux-x64"
-        nodejs.variants[0].resolveUrl("22.14.0").toString() ==
+        nodejs.variants[0].resolveUrl("22.14.0", nodejs.variants[0].remoteSources[0].template).toString() ==
                 "https://nodejs.org/dist/22.14.0/node-22.14.0-linux-x64.tar.xz"
     }
 
@@ -331,6 +332,54 @@ packages:
 
         then:
         thrown(IllegalArgumentException)
+    }
+
+    def "parses multiple url entries as an ordered fallback list"() {
+        given:
+        def yaml = Files.writeString(tempDir.resolve("packages.yaml"), '''
+packages:
+  com.example:mytool:
+    versions: ["1.0.0"]
+    variant_binaries:
+      - os: linux
+        arch: x64
+        url:
+          - https://example.org/primary-%VERSION%.bin
+          - https://example.org/backup-%VERSION%.bin
+''')
+
+        when:
+        def config = PackagesConfigFactory.read(yaml)
+
+        then:
+        def sources = config.packages[0].variants[0].remoteSources
+        sources.size() == 2
+        sources[0].kind == VariantRemoteSource.Kind.URL
+        sources[0].template == "https://example.org/primary-%VERSION%.bin"
+        sources[1].template == "https://example.org/backup-%VERSION%.bin"
+    }
+
+    def "parses a sources list mixing url and github_release in declaration order"() {
+        given:
+        def yaml = Files.writeString(tempDir.resolve("packages.yaml"), '''
+packages:
+  com.example:mytool:
+    github: octo-org/mytool
+    versions: ["1.0.0"]
+    variant_binaries:
+      - os: linux
+        arch: x64
+        sources:
+          - url: https://example.org/mytool-%VERSION%.bin
+          - github_release: v%VERSION%/mytool-linux
+''')
+
+        when:
+        def config = PackagesConfigFactory.read(yaml)
+
+        then:
+        def sources = config.packages[0].variants[0].remoteSources
+        sources*.kind == [VariantRemoteSource.Kind.URL, VariantRemoteSource.Kind.GITHUB_RELEASE]
     }
 
     def "has no github token when neither the yaml nor the environment declares one"() {

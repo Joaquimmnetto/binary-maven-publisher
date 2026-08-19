@@ -90,13 +90,19 @@ packages:
     variant_binaries:
       - os: linux
         arch: x64
-        github_release: 'v%VERSION%/ccache-%VERSION%-linux-x86_64-musl-static.tar.xz'
+        sources:
+          - github_release: 'v%VERSION%/ccache-%VERSION%-linux-x86_64-musl-static.tar.xz'
+          - github_release: 'v%VERSION%/ccache-%VERSION%-linux-x86_64.tar.xz'
       - os: linux
         arch: arm64
-        github_release: 'v%VERSION%/ccache-%VERSION%-linux-aarch64-musl-static.tar.xz'
+        sources:
+          - github_release: 'v%VERSION%/ccache-%VERSION%-linux-aarch64-musl-static.tar.xz'
+          - github_release: 'v%VERSION%/ccache-%VERSION%-linux-aarch64.tar.xz'
       - os: windows
         arch: x64
-        github_release: 'v%VERSION%/ccache-%VERSION%-windows-x86_64.zip'
+        sources:
+          - github_release: 'v%VERSION%/ccache-%VERSION%-windows-x86_64.zip'
+          - github_release: 'v%VERSION%/ccache-%VERSION%-windows-64.zip'
         packaging:
           single_binary_pattern: '.*/ccache\.exe'
       - os: macos

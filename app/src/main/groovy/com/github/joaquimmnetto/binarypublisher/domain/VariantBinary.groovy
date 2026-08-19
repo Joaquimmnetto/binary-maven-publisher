@@ -7,11 +7,10 @@ import java.nio.file.Paths
 
 /**
  * One OS/arch build of a package, as declared under a package's `variant_binaries` list. Its
- * binary comes from a remote {@code url} (downloaded), a local {@code path} (used as-is), or a
- * {@code github_release} (downloaded from a GitHub release asset) — mutually intended
- * alternatives. {@code packaging} (nullable) is this variant's own {@code packaging:} block — see
- * {@link PackagingSpec} — which, if declared at all, is used in its entirety for this variant
- * instead of the owning package's root-level block (see {@code ExpandPackageVariants}).
+ * binary comes from a local {@code path} (used as-is), or from one or more remote sources —
+ * {@code url} and/or {@code github_release} entries, tried in declaration order when several are
+ * declared (see {@link VariantRemoteSource} and {@code FetchVariantBinary}). {@code packaging}
+ * (nullable) is this variant's own {@code packaging:} block — see {@link PackagingSpec}.
  */
 @EqualsAndHashCode
 class VariantBinary {
@@ -19,24 +18,43 @@ class VariantBinary {
     final String os
     final String arch
     final String release
-    final String urlTemplate
     final String pathTemplate
-    final String githubReleaseTemplate
+    final List<VariantRemoteSource> remoteSources
     final PackagingSpec packaging
 
+    /** Test and programmatic use — builds {@code remoteSources} from at most one url/github pair
+     * (github wins when both are set, matching legacy single-source YAML). */
     VariantBinary(String os, String arch, String release, String urlTemplate, String pathTemplate = null,
                   String githubReleaseTemplate = null, PackagingSpec packaging = null) {
+        this(os, arch, release, pathTemplate, legacyRemoteSources(urlTemplate, githubReleaseTemplate), packaging)
+    }
+
+    VariantBinary(String os, String arch, String release, String pathTemplate,
+                  List<VariantRemoteSource> remoteSources, PackagingSpec packaging = null) {
         this.os = os
         this.arch = arch
         this.release = release
-        this.urlTemplate = urlTemplate
         this.pathTemplate = pathTemplate
-        this.githubReleaseTemplate = githubReleaseTemplate
+        this.remoteSources = remoteSources ?: []
         this.packaging = packaging
     }
 
+    private static List<VariantRemoteSource> legacyRemoteSources(String urlTemplate, String githubReleaseTemplate) {
+        if (githubReleaseTemplate) {
+            return [VariantRemoteSource.githubRelease(githubReleaseTemplate)]
+        }
+        if (urlTemplate) {
+            return [VariantRemoteSource.url(urlTemplate)]
+        }
+        return []
+    }
+
+    boolean hasRemoteSource() {
+        !remoteSources.isEmpty()
+    }
+
     boolean isDownloadable() {
-        urlTemplate != null
+        remoteSources.any { it.kind == VariantRemoteSource.Kind.URL }
     }
 
     boolean isLocal() {
@@ -44,7 +62,7 @@ class VariantBinary {
     }
 
     boolean isGithubRelease() {
-        githubReleaseTemplate != null
+        remoteSources.any { it.kind == VariantRemoteSource.Kind.GITHUB_RELEASE }
     }
 
     String classifier() {
@@ -57,7 +75,7 @@ class VariantBinary {
         release ? resolved.replace("%RELEASE%", release) : resolved
     }
 
-    URI resolveUrl(String version) {
+    URI resolveUrl(String version, String urlTemplate) {
         URI.create(substitute(urlTemplate).replace("%VERSION%", version))
     }
 
@@ -66,11 +84,10 @@ class VariantBinary {
     }
 
     /**
-     * Resolves {@code githubReleaseTemplate} (a {@code <tag>/<asset-name>} path, e.g.
-     * {@code v%VERSION%/examplecli-x86_64-unknown-linux-musl}) into a concrete tag and asset name, after
-     * substituting %OS%/%ARCH%/%RELEASE%/%VERSION%.
+     * Resolves a {@code github_release} template (a {@code <tag>/<asset-name>} path) into a concrete
+     * tag and asset name, after substituting %OS%/%ARCH%/%RELEASE%/%VERSION%.
      */
-    GithubAssetRef resolveGithubAsset(String version) {
+    GithubAssetRef resolveGithubAsset(String version, String githubReleaseTemplate) {
         String resolved = substitute(githubReleaseTemplate).replace("%VERSION%", version)
         int slash = resolved.indexOf('/')
         if (slash < 0) {
