@@ -45,7 +45,7 @@ packages:
 
         then:
         def installedDir = localRepo.resolve("com/joaquimmnetto/test/yaml/webtool/1.0.0")
-        Files.exists(installedDir.resolve("webtool-1.0.0-linux-x64.jar"))
+        Files.exists(installedDir.resolve("webtool-1.0.0-linux-x86_64.jar"))
         Files.exists(installedDir.resolve("webtool-1.0.0.pom"))
 
         cleanup:
@@ -78,7 +78,7 @@ packages:
 
         then:
         def installedDir = localRepo.resolve("com/joaquimmnetto/test/yaml/precedencetool/1.0.0")
-        Files.exists(installedDir.resolve("precedencetool-1.0.0-linux-x64.jar"))
+        Files.exists(installedDir.resolve("precedencetool-1.0.0-linux-x86_64.jar"))
 
         cleanup:
         server?.stop(0)
@@ -116,7 +116,7 @@ packages:
         captured.toString().isEmpty()
 
         def installedDir = localRepo.resolve("com/joaquimmnetto/test/yaml/silenttool/1.0.0")
-        Files.exists(installedDir.resolve("silenttool-1.0.0-linux-x64.jar"))
+        Files.exists(installedDir.resolve("silenttool-1.0.0-linux-x86_64.jar"))
 
         cleanup:
         System.setOut(originalOut)
@@ -156,10 +156,10 @@ packages:
         def lines = captured.toString().readLines().findAll { !it.isBlank() }
         !lines.isEmpty()
         lines.every { it =~ /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\S* / }
-        lines.any { it.contains("[com.joaquimmnetto.test.yaml:timestamptool:1.0.0:linux-x64]") }
+        lines.any { it.contains("[com.joaquimmnetto.test.yaml:timestamptool:1.0.0:linux-x86_64]") }
 
         def installedDir = localRepo.resolve("com/joaquimmnetto/test/yaml/timestamptool/1.0.0")
-        Files.exists(installedDir.resolve("timestamptool-1.0.0-linux-x64.jar"))
+        Files.exists(installedDir.resolve("timestamptool-1.0.0-linux-x86_64.jar"))
 
         cleanup:
         System.setOut(originalOut)
@@ -200,7 +200,7 @@ packages:
         !captured.toString().contains("Compiling")
 
         def installedDir = localRepo.resolve("com/joaquimmnetto/test/yaml/quiettool/1.0.0")
-        Files.exists(installedDir.resolve("quiettool-1.0.0-linux-x64.jar"))
+        Files.exists(installedDir.resolve("quiettool-1.0.0-linux-x86_64.jar"))
 
         cleanup:
         System.setOut(originalOut)
@@ -246,7 +246,7 @@ packages:
         output.contains("Installing com.joaquimmnetto.test.yaml:verbosetool")
 
         def installedDir = localRepo.resolve("com/joaquimmnetto/test/yaml/verbosetool/1.0.0")
-        Files.exists(installedDir.resolve("verbosetool-1.0.0-linux-x64.jar"))
+        Files.exists(installedDir.resolve("verbosetool-1.0.0-linux-x86_64.jar"))
 
         cleanup:
         System.setOut(originalOut)
@@ -324,7 +324,7 @@ packages:
         requestCount.get() == 1
 
         def installedDir = localRepo.resolve("com/joaquimmnetto/test/yaml/cachedtool/1.0.0")
-        Files.exists(installedDir.resolve("cachedtool-1.0.0-linux-x64.jar"))
+        Files.exists(installedDir.resolve("cachedtool-1.0.0-linux-x86_64.jar"))
 
         cleanup:
         server?.stop(0)

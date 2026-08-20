@@ -38,7 +38,7 @@ class FetchVariantBinaryTest extends Specification {
         resolved.group == "com.example"
         resolved.artifactId == "mytool"
         resolved.version == "1.0.0"
-        resolved.classifier == "linux-x64"
+        resolved.classifier == "linux-x86_64"
     }
 
     def "returns empty for a local-path variant whose file does not exist when ignoring missing sources"() {
@@ -83,8 +83,8 @@ class FetchVariantBinaryTest extends Specification {
         def resolved = fetchResolved(stage(downloadDir, fakeDownloadService), item)
 
         then:
-        resolved.classifier == "linux-x64"
-        resolved.binaryPath == downloadDir.resolve("mytool").resolve("1.0.0").resolve("linux-x64").resolve("mytool.bin")
+        resolved.classifier == "linux-x86_64"
+        resolved.binaryPath == downloadDir.resolve("mytool").resolve("1.0.0").resolve("linux-x86_64").resolve("mytool.bin")
         Files.exists(resolved.binaryPath)
     }
 
@@ -105,7 +105,7 @@ class FetchVariantBinaryTest extends Specification {
 
         then:
         resolved.every { it.artifactId == "nodejs" }
-        resolved.collect { it.classifier } as Set == ["linux-x64", "windows-x64"] as Set
+        resolved.collect { it.classifier } as Set == ["linux-x86_64", "windows-x86_64"] as Set
     }
 
     def "downloads a github_release variant via GithubReleaseService, resolving its tag and asset name from the version"() {
@@ -136,8 +136,8 @@ class FetchVariantBinaryTest extends Specification {
         capturedAsset.assetName == "examplecli-x86_64-unknown-linux-musl"
         capturedToken == "ghp_exampleToken"
 
-        resolved.classifier == "linux-x64-musl"
-        resolved.binaryPath == downloadDir.resolve("examplecli").resolve("2.0.11").resolve("linux-x64-musl")
+        resolved.classifier == "linux-x86_64-musl"
+        resolved.binaryPath == downloadDir.resolve("examplecli").resolve("2.0.11").resolve("linux-x86_64-musl")
                 .resolve("examplecli-x86_64-unknown-linux-musl")
         Files.exists(resolved.binaryPath)
     }
@@ -146,7 +146,7 @@ class FetchVariantBinaryTest extends Specification {
         given:
         def item = new WorkItem("com.example", "mytool", "1.0.0",
                 new VariantBinary("linux", "x64", null, "https://example.org/mytool.bin"))
-        def cachedFile = downloadDir.resolve("mytool").resolve("1.0.0").resolve("linux-x64").resolve("mytool.bin")
+        def cachedFile = downloadDir.resolve("mytool").resolve("1.0.0").resolve("linux-x86_64").resolve("mytool.bin")
         Files.createDirectories(cachedFile.parent)
         Files.write(cachedFile, "already cached".bytes)
         def explodingDownloadService = new BinaryDownloadService() {
@@ -169,7 +169,7 @@ class FetchVariantBinaryTest extends Specification {
         def item = new WorkItem("com.example", "examplecli", "2.0.11",
                 new VariantBinary("linux", "x64", "musl", null, null, "v%VERSION%/examplecli-x86_64-unknown-linux-musl"),
                 "octo-org/example-cli", "ghp_exampleToken")
-        def cachedFile = downloadDir.resolve("examplecli").resolve("2.0.11").resolve("linux-x64-musl")
+        def cachedFile = downloadDir.resolve("examplecli").resolve("2.0.11").resolve("linux-x86_64-musl")
                 .resolve("examplecli-x86_64-unknown-linux-musl")
         Files.createDirectories(cachedFile.parent)
         Files.write(cachedFile, "already cached".bytes)

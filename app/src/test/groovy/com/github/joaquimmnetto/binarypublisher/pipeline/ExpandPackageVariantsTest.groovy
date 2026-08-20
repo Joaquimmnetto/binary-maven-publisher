@@ -48,7 +48,7 @@ class ExpandPackageVariantsTest extends Specification {
         workItems.size() == 4
         workItems.every { it.group == "com.example" && it.artifactId == "nodejs" }
         workItems.collect { it.version } as Set == ["1.0.0", "2.0.0"] as Set
-        workItems.collect { it.variant.classifier() } as Set == ["linux-x64", "windows-x64"] as Set
+        workItems.collect { it.variant.classifier() } as Set == ["linux-x86_64", "windows-x86_64"] as Set
     }
 
     def "includes a variant that declares a local path even though it hasn't been checked yet"() {

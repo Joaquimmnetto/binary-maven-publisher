@@ -1,6 +1,7 @@
 package com.github.joaquimmnetto.binarypublisher.consumer
 
 import com.github.joaquimmnetto.binarypublisher.domain.ResolvedPackageBinary
+import com.github.joaquimmnetto.binarypublisher.domain.VariantBinary
 import com.github.joaquimmnetto.binarypublisher.pipeline.CompileAndJarProject
 import com.github.joaquimmnetto.binarypublisher.pipeline.PublishArtifact
 import com.github.joaquimmnetto.binarypublisher.pipeline.CreateWrapperProject
@@ -31,6 +32,9 @@ class GradleConsumerTest extends Specification {
     @Shared
     String autoDetectedClassifier
 
+    @Shared
+    VariantBinary platformYamlVariant
+
     def setupSpec() {
         publishRepo = Files.createTempDirectory("gradle-consumer-publish-repo")
 
@@ -41,7 +45,9 @@ class GradleConsumerTest extends Specification {
         packageAndPublish(stagingDir, publishRepo, binary, EXPLICIT_CLASSIFIER)
 
         autoDetectedClassifier = detectOsdetectorClassifier()
-        packageAndPublish(stagingDir, publishRepo, binary, autoDetectedClassifier)
+        platformYamlVariant = CurrentPlatformYamlVariant.create()
+        assert platformYamlVariant.classifier() == autoDetectedClassifier
+        packageAndPublish(stagingDir, publishRepo, binary, platformYamlVariant.classifier())
     }
 
     private static void packageAndPublish(Path stagingDir, Path publishRepo, Path binary, String classifier) {
@@ -67,6 +73,11 @@ class GradleConsumerTest extends Specification {
 
         cleanup:
         deleteRecursively(projectDir)
+    }
+
+    def "VariantBinary classifier normalization matches osdetector on this host"() {
+        expect:
+        platformYamlVariant.classifier() == autoDetectedClassifier
     }
 
     def "resolves the dependency via com.google.osdetector's classifier extension property"() {

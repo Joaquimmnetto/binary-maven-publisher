@@ -56,7 +56,7 @@ packages:
 
         then:
         def installedDir = localRepo.resolve("com/example/mytool/1.0.0")
-        Files.exists(installedDir.resolve("mytool-1.0.0-linux-x64.jar"))
+        Files.exists(installedDir.resolve("mytool-1.0.0-linux-x86_64.jar"))
         Files.exists(installedDir.resolve("mytool-1.0.0.pom"))
     }
 
@@ -96,8 +96,8 @@ packages:
 
         then:
         def installedDir = localRepo.resolve("com/example/multitool/1.0.0")
-        Files.exists(installedDir.resolve("multitool-1.0.0-linux-x64.jar"))
-        Files.exists(installedDir.resolve("multitool-1.0.0-windows-x64.jar"))
+        Files.exists(installedDir.resolve("multitool-1.0.0-linux-x86_64.jar"))
+        Files.exists(installedDir.resolve("multitool-1.0.0-windows-x86_64.jar"))
         Files.exists(installedDir.resolve("multitool-1.0.0.pom"))
     }
 
@@ -118,11 +118,11 @@ packages:
         new PackagesPipeline(stagingDir, downloadDir, localRepo).publishAll(PackagesConfigFactory.read(yamlFile))
 
         then:
-        def jarPath = localRepo.resolve("com/example/tarredtool/1.0.0/tarredtool-1.0.0-linux-x64.jar")
+        def jarPath = localRepo.resolve("com/example/tarredtool/1.0.0/tarredtool-1.0.0-linux-x86_64.jar")
         Files.exists(jarPath)
 
         boolean verified = new JarFile(jarPath.toFile()).withCloseable { jar ->
-            def resourceEntry = jar.getEntry("tarredtool-linux-x64-1.0.0")
+            def resourceEntry = jar.getEntry("tarredtool-linux-x86_64-1.0.0")
             assert resourceEntry != null
 
             def nestedZipBytes = jar.getInputStream(resourceEntry).bytes
@@ -164,11 +164,11 @@ packages:
         new PackagesPipeline(stagingDir, downloadDir, localRepo).publishAll(PackagesConfigFactory.read(yamlFile))
 
         then:
-        def jarPath = localRepo.resolve("com/example/singlebinarytool/1.0.0/singlebinarytool-1.0.0-linux-x64.jar")
+        def jarPath = localRepo.resolve("com/example/singlebinarytool/1.0.0/singlebinarytool-1.0.0-linux-x86_64.jar")
         Files.exists(jarPath)
 
         boolean verified = new JarFile(jarPath.toFile()).withCloseable { jar ->
-            def resourceEntry = jar.getEntry("singlebinarytool-linux-x64-1.0.0")
+            def resourceEntry = jar.getEntry("singlebinarytool-linux-x86_64-1.0.0")
             assert resourceEntry != null
             def bytes = jar.getInputStream(resourceEntry).bytes
             // single_binary_pattern bundles a plain executable, not a zip
@@ -212,13 +212,13 @@ packages:
 
         then:
         def installedDir = localRepo.resolve("com/example/filteredtool/1.0.0")
-        def linuxJar = installedDir.resolve("filteredtool-1.0.0-linux-x64.jar")
-        def windowsJar = installedDir.resolve("filteredtool-1.0.0-windows-x64.jar")
+        def linuxJar = installedDir.resolve("filteredtool-1.0.0-linux-x86_64.jar")
+        def windowsJar = installedDir.resolve("filteredtool-1.0.0-windows-x86_64.jar")
         Files.exists(linuxJar)
         Files.exists(windowsJar)
 
         boolean linuxVerified = new JarFile(linuxJar.toFile()).withCloseable { jar ->
-            def resourceEntry = jar.getEntry("filteredtool-linux-x64-1.0.0")
+            def resourceEntry = jar.getEntry("filteredtool-linux-x86_64-1.0.0")
             assert resourceEntry != null
             def bytes = jar.getInputStream(resourceEntry).bytes
             assert bytes[0..3] == [0x50, 0x4B, 0x03, 0x04] as byte[]
@@ -232,7 +232,7 @@ packages:
         }
 
         boolean windowsVerified = new JarFile(windowsJar.toFile()).withCloseable { jar ->
-            def resourceEntry = jar.getEntry("filteredtool-windows-x64-1.0.0")
+            def resourceEntry = jar.getEntry("filteredtool-windows-x86_64-1.0.0")
             assert resourceEntry != null
             def bytes = jar.getInputStream(resourceEntry).bytes
             // the variant's own single_binary_pattern block replaces the package root's entirely —
@@ -285,7 +285,7 @@ packages:
 
         then:
         def installedDir = localRepo.resolve("com/example/examplecli/2.0.11")
-        Files.exists(installedDir.resolve("examplecli-2.0.11-linux-x64-musl.jar"))
+        Files.exists(installedDir.resolve("examplecli-2.0.11-linux-x86_64-musl.jar"))
         Files.exists(installedDir.resolve("examplecli-2.0.11.pom"))
     }
 
@@ -326,7 +326,7 @@ packages:
         then:
         noExceptionThrown()
         !Files.exists(localRepo.resolve("com/example/brokentool"))
-        Files.exists(localRepo.resolve("com/example/workingtool/1.0.0/workingtool-1.0.0-linux-x64.jar"))
+        Files.exists(localRepo.resolve("com/example/workingtool/1.0.0/workingtool-1.0.0-linux-x86_64.jar"))
     }
 
     def "a GitHub version-discovery failure for one package is logged and does not stop other packages"() {
@@ -371,7 +371,7 @@ packages:
         then:
         noExceptionThrown()
         !Files.exists(localRepo.resolve("com/example/brokengithubtool"))
-        Files.exists(localRepo.resolve("com/example/workingtool/1.0.0/workingtool-1.0.0-linux-x64.jar"))
+        Files.exists(localRepo.resolve("com/example/workingtool/1.0.0/workingtool-1.0.0-linux-x86_64.jar"))
     }
 
     def "narrows GitHub-discovered versions to a versionConstraint range, publishing only the versions in range"() {
@@ -412,9 +412,9 @@ packages:
         errors.isEmpty()
         def installedDir = localRepo.resolve("com/example/rangedtool")
         // in range, kept
-        Files.exists(installedDir.resolve("4.0.0/rangedtool-4.0.0-linux-x64.jar"))
-        Files.exists(installedDir.resolve("4.5.2/rangedtool-4.5.2-linux-x64.jar"))
-        Files.exists(installedDir.resolve("5.0.0/rangedtool-5.0.0-linux-x64.jar"))
+        Files.exists(installedDir.resolve("4.0.0/rangedtool-4.0.0-linux-x86_64.jar"))
+        Files.exists(installedDir.resolve("4.5.2/rangedtool-4.5.2-linux-x86_64.jar"))
+        Files.exists(installedDir.resolve("5.0.0/rangedtool-5.0.0-linux-x86_64.jar"))
         // below the floor, or the excluded latest itself
         !Files.exists(installedDir.resolve("3.9.0"))
         !Files.exists(installedDir.resolve("5.1.0"))
@@ -464,7 +464,7 @@ packages:
         errors.size() == 1
         errors[0].packageName == "com.example:nonsemvertool"
         !Files.exists(localRepo.resolve("com/example/nonsemvertool"))
-        Files.exists(localRepo.resolve("com/example/workingtool/1.0.0/workingtool-1.0.0-linux-x64.jar"))
+        Files.exists(localRepo.resolve("com/example/workingtool/1.0.0/workingtool-1.0.0-linux-x86_64.jar"))
     }
 
     def "installs every version of the same package+classifier correctly when processed in parallel"() {
@@ -499,9 +499,9 @@ packages:
         // collide on (artifactId+classifier alone, with no version), now that work items run
         // concurrently rather than one at a time.
         versions.every { version ->
-            def jarPath = localRepo.resolve("com/example/paralleltool/${version}/paralleltool-${version}-linux-x64.jar")
+            def jarPath = localRepo.resolve("com/example/paralleltool/${version}/paralleltool-${version}-linux-x86_64.jar")
             Files.exists(jarPath) && new JarFile(jarPath.toFile()).withCloseable { jar ->
-                def entry = jar.getEntry("paralleltool-linux-x64-${version}")
+                def entry = jar.getEntry("paralleltool-linux-x86_64-${version}")
                 entry != null && jar.getInputStream(entry).text ==
                         "binary for https://example.org/paralleltool-${version}-linux-x64.bin"
             }

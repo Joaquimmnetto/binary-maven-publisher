@@ -40,7 +40,7 @@ packages:
         nodejs.versions == ["22.14.0", "24.2.0"]
         nodejs.variants.size() == 2
         nodejs.variants[0].downloadable
-        nodejs.variants[0].classifier() == "linux-x64"
+        nodejs.variants[0].classifier() == "linux-x86_64"
         nodejs.variants[0].resolveUrl("22.14.0", nodejs.variants[0].remoteSources[0].template).toString() ==
                 "https://nodejs.org/dist/22.14.0/node-22.14.0-linux-x64.tar.xz"
     }
@@ -109,7 +109,7 @@ packages:
         examplecli.versions.isEmpty()
         !examplecli.variants[0].downloadable
         examplecli.variants[0].githubRelease
-        examplecli.variants[0].classifier() == "linux-x64-musl"
+        examplecli.variants[0].classifier() == "linux-x86_64-musl"
     }
 
     def "a package can declare a github repo while still listing its versions explicitly"() {

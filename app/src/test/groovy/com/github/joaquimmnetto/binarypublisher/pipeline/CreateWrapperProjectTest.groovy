@@ -18,22 +18,22 @@ class CreateWrapperProjectTest extends Specification {
     def "scaffolds a single-file binary as a plain copied resource under its staging name"() {
         given:
         def binaryPath = Files.write(sourceDir.resolve("mytool"), "#!/bin/sh\necho hi\n".bytes)
-        def resolved = new ResolvedPackageBinary(binaryPath, "com.example", "mytool", "1.0.0", "linux-x64")
+        def resolved = new ResolvedPackageBinary(binaryPath, "com.example", "mytool", "1.0.0", "linux-x86_64")
 
         when:
         def project = new CreateWrapperProject(stagingDir).crateMavenProject(resolved)
 
         then:
-        project.projectDir == stagingDir.resolve("mytool-linux-x64-1.0.0")
+        project.projectDir == stagingDir.resolve("mytool-linux-x86_64-1.0.0")
         project.pomPath == project.projectDir.resolve("pom.xml")
         project.group == "com.example"
         project.artifactId == "mytool"
         project.version == "1.0.0"
-        project.classifier == "linux-x64"
-        project.stagingName == "mytool-linux-x64-1.0.0"
+        project.classifier == "linux-x86_64"
+        project.stagingName == "mytool-linux-x86_64-1.0.0"
 
         Files.exists(project.pomPath)
-        Files.exists(project.projectDir.resolve("src/main/resources/mytool-linux-x64-1.0.0"))
+        Files.exists(project.projectDir.resolve("src/main/resources/mytool-linux-x86_64-1.0.0"))
         Files.exists(project.projectDir.resolve(
                 "src/main/java/com/example/mytool/MytoolLinuxX64100JarInstaller.java"))
         def generated = project.projectDir.resolve(
@@ -44,26 +44,26 @@ class CreateWrapperProjectTest extends Specification {
         // classifier-suffixed staging name — Gradle's module metadata validation rejects a
         // mismatch here even though Maven's own resolver doesn't care.
         project.pomPath.text.contains("<artifactId>mytool</artifactId>")
-        !project.pomPath.text.contains("<artifactId>mytool-linux-x64</artifactId>")
+        !project.pomPath.text.contains("<artifactId>mytool-linux-x86_64</artifactId>")
     }
 
     def "scaffolds a directory binary as a zipped resource"() {
         given:
         def toolDir = Files.createDirectories(sourceDir.resolve("mytooldir-dir"))
         Files.write(toolDir.resolve("bin.sh"), "echo hi".bytes)
-        def resolved = new ResolvedPackageBinary(toolDir, "com.example", "mytooldir", "2.0.0", "windows-x64")
+        def resolved = new ResolvedPackageBinary(toolDir, "com.example", "mytooldir", "2.0.0", "windows-x86_64")
 
         when:
         def project = new CreateWrapperProject(stagingDir).crateMavenProject(resolved)
 
         then:
-        Files.exists(project.projectDir.resolve("src/main/resources/mytooldir-windows-x64-2.0.0"))
-        !Files.isDirectory(project.projectDir.resolve("src/main/resources/mytooldir-windows-x64-2.0.0"))
+        Files.exists(project.projectDir.resolve("src/main/resources/mytooldir-windows-x86_64-2.0.0"))
+        !Files.isDirectory(project.projectDir.resolve("src/main/resources/mytooldir-windows-x86_64-2.0.0"))
     }
 
     def "fails fast when the resolved binary does not exist on disk"() {
         given:
-        def resolved = new ResolvedPackageBinary(sourceDir.resolve("missing"), "com.example", "mytool", "1.0.0", "linux-x64")
+        def resolved = new ResolvedPackageBinary(sourceDir.resolve("missing"), "com.example", "mytool", "1.0.0", "linux-x86_64")
 
         when:
         new CreateWrapperProject(stagingDir).crateMavenProject(resolved)

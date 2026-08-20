@@ -19,23 +19,23 @@ class CompileAndJarProjectTest extends Specification {
     def "compiles a scaffolded project and jars it at target/<stagingName>-<version>.jar"() {
         given:
         def binaryPath = Files.write(sourceDir.resolve("mytool"), "#!/bin/sh\necho hi\n".bytes)
-        def resolved = new ResolvedPackageBinary(binaryPath, "com.example", "mytool", "1.0.0", "linux-x64")
+        def resolved = new ResolvedPackageBinary(binaryPath, "com.example", "mytool", "1.0.0", "linux-x86_64")
         def project = new CreateWrapperProject(stagingDir).crateMavenProject(resolved)
 
         when:
         def builtJar = new CompileAndJarProject().compile(project)
 
         then:
-        builtJar.jarPath == project.projectDir.resolve("target/mytool-linux-x64-1.0.0.jar")
+        builtJar.jarPath == project.projectDir.resolve("target/mytool-linux-x86_64-1.0.0.jar")
         builtJar.pomPath == project.pomPath
         builtJar.group == "com.example"
         builtJar.artifactId == "mytool"
         builtJar.version == "1.0.0"
-        builtJar.classifier == "linux-x64"
+        builtJar.classifier == "linux-x86_64"
         Files.exists(builtJar.jarPath)
 
         new JarFile(builtJar.jarPath.toFile()).withCloseable { jar ->
-            jar.getEntry("mytool-linux-x64-1.0.0") != null
+            jar.getEntry("mytool-linux-x86_64-1.0.0") != null
             jar.getEntry("com/example/mytool/MytoolLinuxX64100JarInstaller.class") != null
         }
     }
@@ -43,7 +43,7 @@ class CompileAndJarProjectTest extends Specification {
     def "deletes any stale jar left over in target/ before writing the new one"() {
         given:
         def binaryPath = Files.write(sourceDir.resolve("mytool"), "#!/bin/sh\necho hi\n".bytes)
-        def resolved = new ResolvedPackageBinary(binaryPath, "com.example", "mytool", "1.0.0", "linux-x64")
+        def resolved = new ResolvedPackageBinary(binaryPath, "com.example", "mytool", "1.0.0", "linux-x86_64")
         def project = new CreateWrapperProject(stagingDir).crateMavenProject(resolved)
         def target = Files.createDirectories(project.projectDir.resolve("target"))
         def staleJar = Files.write(target.resolve("stale-0.0.1.jar"), "not a real jar".bytes)

@@ -92,14 +92,14 @@ class DaemonModeTest extends Specification {
     }
 
     private Path jarPath(String artifactId) {
-        localRepo.resolve("com/joaquimmnetto/test/yaml/${artifactId}/1.0.0/${artifactId}-1.0.0-linux-x64.jar")
+        localRepo.resolve("com/joaquimmnetto/test/yaml/${artifactId}/1.0.0/${artifactId}-1.0.0-linux-x86_64.jar")
     }
 
     /** Counts verbose fetch breadcrumbs tagged for this artifact — unaffected by download
      * caching (the pipeline always logs this before checking the cache), so it reflects how
      * many times the pipeline actually ran that package through publishOne. */
     private static int fetchCount(String output, String artifactId) {
-        output.count("[com.joaquimmnetto.test.yaml:${artifactId}:1.0.0:linux-x64] Starting fetch")
+        output.count("[com.joaquimmnetto.test.yaml:${artifactId}:1.0.0:linux-x86_64] Starting fetch")
     }
 
     private static String packagesYaml(int port, List<String> artifactIds) {

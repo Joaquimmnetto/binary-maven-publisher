@@ -20,14 +20,14 @@ class PublishArtifactTest extends Specification {
 
     def "publishLocal installs the jar and pom to the local repository"() {
         given:
-        def builtJar = fakeBuiltJar("com.example", "mytool", "1.0.0", "linux-x64")
+        def builtJar = fakeBuiltJar("com.example", "mytool", "1.0.0", "linux-x86_64")
 
         when:
         new PublishArtifact(localRepo).publishLocal(builtJar)
 
         then:
         def installedDir = localRepo.resolve("com/example/mytool/1.0.0")
-        Files.exists(installedDir.resolve("mytool-1.0.0-linux-x64.jar"))
+        Files.exists(installedDir.resolve("mytool-1.0.0-linux-x86_64.jar"))
         Files.exists(installedDir.resolve("mytool-1.0.0.pom"))
     }
 
@@ -50,7 +50,7 @@ class PublishArtifactTest extends Specification {
         versions.each { version ->
             pool.submit {
                 try {
-                    publishArtifact.publishLocal(fakeBuiltJar("com.example", "stresstool", version, "linux-x64"))
+                    publishArtifact.publishLocal(fakeBuiltJar("com.example", "stresstool", version, "linux-x86_64"))
                 } catch (Throwable t) {
                     failures << t
                 } finally {
@@ -64,7 +64,7 @@ class PublishArtifactTest extends Specification {
         then:
         failures.isEmpty()
         versions.every { version ->
-            Files.exists(localRepo.resolve("com/example/stresstool/${version}/stresstool-${version}-linux-x64.jar"))
+            Files.exists(localRepo.resolve("com/example/stresstool/${version}/stresstool-${version}-linux-x86_64.jar"))
         }
 
         def metadataFile = localRepo.resolve("com/example/stresstool/maven-metadata-local.xml")

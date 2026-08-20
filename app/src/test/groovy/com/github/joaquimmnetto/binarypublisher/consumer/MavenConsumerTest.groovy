@@ -1,6 +1,7 @@
 package com.github.joaquimmnetto.binarypublisher.consumer
 
 import com.github.joaquimmnetto.binarypublisher.domain.ResolvedPackageBinary
+import com.github.joaquimmnetto.binarypublisher.domain.VariantBinary
 import com.github.joaquimmnetto.binarypublisher.pipeline.CompileAndJarProject
 import com.github.joaquimmnetto.binarypublisher.pipeline.PublishArtifact
 import com.github.joaquimmnetto.binarypublisher.pipeline.CreateWrapperProject
@@ -47,6 +48,9 @@ class MavenConsumerTest extends Specification {
     @Shared
     String autoDetectedClassifier
 
+    @Shared
+    VariantBinary platformYamlVariant
+
     def setupSpec() {
         publishRepo = Files.createTempDirectory("maven-consumer-publish-repo")
         mvnExecutable = MavenDistribution.mvnExecutable()
@@ -59,7 +63,9 @@ class MavenConsumerTest extends Specification {
         packageAndPublish(stagingDir, publishRepo, binary, EXPLICIT_CLASSIFIER)
 
         autoDetectedClassifier = detectOsMavenPluginClassifier()
-        packageAndPublish(stagingDir, publishRepo, binary, autoDetectedClassifier)
+        platformYamlVariant = CurrentPlatformYamlVariant.create()
+        assert platformYamlVariant.classifier() == autoDetectedClassifier
+        packageAndPublish(stagingDir, publishRepo, binary, platformYamlVariant.classifier())
     }
 
     private static void packageAndPublish(Path stagingDir, Path publishRepo, Path binary, String classifier) {
@@ -87,6 +93,11 @@ class MavenConsumerTest extends Specification {
 
         cleanup:
         deleteRecursively(projectDir)
+    }
+
+    def "VariantBinary classifier normalization matches os-maven-plugin on this host"() {
+        expect:
+        platformYamlVariant.classifier() == autoDetectedClassifier
     }
 
     def "resolves the dependency via os-maven-plugin's os.detected.classifier property"() {
