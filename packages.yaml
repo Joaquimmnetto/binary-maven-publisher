@@ -72,7 +72,7 @@ packages:
     github: ccache/ccache
     versions:
       from_github: true
-      constraint: '[4,latest['
+      constraint: '[4.13,latest['
     # single_binary_pattern is a regex, matched against each archive entry's full original path
     # (base directory included) — the first match is extracted alone, as an executable resource.
     # Declared here at the package root, it applies to every variant below that doesn't declare

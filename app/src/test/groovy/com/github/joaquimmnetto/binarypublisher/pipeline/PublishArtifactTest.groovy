@@ -1,6 +1,8 @@
 package com.github.joaquimmnetto.binarypublisher.pipeline
 
 import com.github.joaquimmnetto.binarypublisher.domain.BuiltJar
+import com.github.joaquimmnetto.binarypublisher.domain.PublishedClassifierJar
+import com.github.joaquimmnetto.binarypublisher.domain.VersionMetadata
 import spock.lang.Specification
 import spock.lang.TempDir
 
@@ -18,26 +20,39 @@ class PublishArtifactTest extends Specification {
     @TempDir
     Path workDir
 
-    def "publishLocal installs the jar and pom to the local repository"() {
+    @TempDir
+    Path metadataStaging
+
+    def "publishClassifierJarLocal installs only the classified jar"() {
         given:
         def builtJar = fakeBuiltJar("com.example", "mytool", "1.0.0", "linux-x86_64")
 
         when:
-        new PublishArtifact(localRepo).publishLocal(builtJar)
+        new PublishArtifact(localRepo).publishClassifierJarLocal(builtJar)
 
         then:
         def installedDir = localRepo.resolve("com/example/mytool/1.0.0")
         Files.exists(installedDir.resolve("mytool-1.0.0-linux-x86_64.jar"))
+        !Files.exists(installedDir.resolve("mytool-1.0.0.pom"))
+    }
+
+    def "publishVersionMetadataLocal installs aggregator pom and gradle module"() {
+        given:
+        def builtJar = fakeBuiltJar("com.example", "mytool", "1.0.0", "linux-x86_64")
+        def publish = new PublishArtifact(localRepo)
+        publish.publishClassifierJarLocal(builtJar)
+        def published = [new PublishedClassifierJar("com.example", "mytool", "1.0.0", "linux-x86_64", builtJar.jarPath)]
+        new FinalizeVersionPublication(metadataStaging, publish)
+                .finalizeVersion("com.example", "mytool", "1.0.0", published, ["linux-x86_64"] as Set)
+
+        expect:
+        def installedDir = localRepo.resolve("com/example/mytool/1.0.0")
         Files.exists(installedDir.resolve("mytool-1.0.0.pom"))
+        Files.exists(installedDir.resolve("mytool-1.0.0.module"))
+        installedDir.resolve("mytool-1.0.0.pom").text.contains("<packaging>pom</packaging>")
     }
 
     def "installing many versions of the same artifactId concurrently does not corrupt the shared local metadata"() {
-        // PackagesPipeline shares one PublishArtifact instance across every work item, which now
-        // run concurrently. A local Maven repository isn't safe for concurrent installs of the
-        // same groupId:artifactId — installing updates a shared, artifact-level
-        // maven-metadata-local.xml via read-merge-write with no locking of its own — so this is a
-        // direct regression test for PublishArtifact's own localInstallLock, independent of
-        // whether PackagesPipeline happens to still be calling it in a way that serializes this.
         given:
         def versionCount = 30
         def versions = (1..versionCount).collect { "1.0.${it}" }
@@ -50,7 +65,8 @@ class PublishArtifactTest extends Specification {
         versions.each { version ->
             pool.submit {
                 try {
-                    publishArtifact.publishLocal(fakeBuiltJar("com.example", "stresstool", version, "linux-x86_64"))
+                    publishArtifact.publishClassifierJarLocal(
+                            fakeBuiltJar("com.example", "stresstool", version, "linux-x86_64"))
                 } catch (Throwable t) {
                     failures << t
                 } finally {

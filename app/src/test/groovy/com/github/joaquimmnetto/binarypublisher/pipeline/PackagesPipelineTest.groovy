@@ -58,6 +58,8 @@ packages:
         def installedDir = localRepo.resolve("com/example/mytool/1.0.0")
         Files.exists(installedDir.resolve("mytool-1.0.0-linux-x86_64.jar"))
         Files.exists(installedDir.resolve("mytool-1.0.0.pom"))
+        Files.exists(installedDir.resolve("mytool-1.0.0.module"))
+        installedDir.resolve("mytool-1.0.0.pom").text.contains("<packaging>pom</packaging>")
     }
 
     def "publishes nothing when the config has no resolvable packages"() {
@@ -99,6 +101,8 @@ packages:
         Files.exists(installedDir.resolve("multitool-1.0.0-linux-x86_64.jar"))
         Files.exists(installedDir.resolve("multitool-1.0.0-windows-x86_64.jar"))
         Files.exists(installedDir.resolve("multitool-1.0.0.pom"))
+        Files.exists(installedDir.resolve("multitool-1.0.0.module"))
+        installedDir.resolve("multitool-1.0.0.pom").text.count('<profile>') == 2
     }
 
     def "converts a tar.gz binary resource to a nested zip before embedding it in the published jar"() {

@@ -1,17 +1,17 @@
 package com.github.joaquimmnetto.binarypublisher.pipeline
 
 import com.github.joaquimmnetto.binarypublisher.domain.PackagesConfig
+import com.github.joaquimmnetto.binarypublisher.domain.PublishedClassifierJar
 import com.github.joaquimmnetto.binarypublisher.domain.WorkItem
 import com.github.joaquimmnetto.binarypublisher.exceptions.PackageConversionException
 import com.github.joaquimmnetto.binarypublisher.logging.Logger
 
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * The full packages pipeline, run once per package/version/variant: resolve any GitHub-discovered
- * versions, narrow each package's versions by its versionConstraint (if any), expand the config
- * into work items, then for each one — fetch, normalize, scaffold, compile, and publish. See
- * CLAUDE.md for the full stage list and rationale.
+ * The full packages pipeline: per variant fetch → publish classified jar, then per version
+ * finalize aggregator POM and Gradle module metadata.
  */
 class PackagesPipeline {
 
@@ -24,6 +24,7 @@ class PackagesPipeline {
     private final CompileAndJarProject compileStage
     private final PublishArtifact publishStage
     private final FilterPackageVersions versionConstraintStage
+    private final FinalizeVersionPublication finalizeStage
 
     PackagesPipeline(Path stagingDir, Path downloadDir, Path localRepoOverride = null,
                      ResolveGithubVersions resolveGithubVersionsStage = new ResolveGithubVersions(),
@@ -34,7 +35,8 @@ class PackagesPipeline {
                      CreateWrapperProject projectStage = null,
                      CompileAndJarProject compileStage = new CompileAndJarProject(),
                      PublishArtifact publishStage = null,
-                     FilterPackageVersions versionConstraintStage = new FilterPackageVersions()) {
+                     FilterPackageVersions versionConstraintStage = new FilterPackageVersions(),
+                     FinalizeVersionPublication finalizeStage = null) {
         this.resolveGithubVersionsStage = resolveGithubVersionsStage
         this.packageVariantsStage = packageVariantsStage
         this.fetchStage = fetchStage ?: new FetchVariantBinary(downloadDir)
@@ -44,6 +46,8 @@ class PackagesPipeline {
         this.compileStage = compileStage
         this.publishStage = publishStage ?: new PublishArtifact(localRepoOverride)
         this.versionConstraintStage = versionConstraintStage
+        Path metadataStaging = stagingDir.resolve('version-metadata')
+        this.finalizeStage = finalizeStage ?: new FinalizeVersionPublication(metadataStaging, this.publishStage)
     }
 
     List<PackageConversionException> publishAll(PackagesConfig config) {
@@ -51,30 +55,44 @@ class PackagesPipeline {
         def filterResult = versionConstraintStage.filter(resolvedConfig)
         def workItems = packageVariantsStage.expand(filterResult.config)
         Logger.verbose "Expanded ${workItems.size()} work item(s)"
-        //we resolve the stream here to ensure every entry will run
+
+        def expectedByVersion = workItems.groupBy { versionKey(it) }
+                .collectEntries { key, items -> [(key): items.collect { it.variant.classifier() } as Set] }
+
+        def publishedByVersion = new ConcurrentHashMap<String, List<PublishedClassifierJar>>()
+
         def maybeErrors = workItems.stream()
                 .parallel()
-                .map {publishOne(it) }
+                .map { publishOne(it, publishedByVersion) }
                 .toList()
-        //then we check for potential errors
+
+        expectedByVersion.each { String versionKey, Set<String> expectedClassifiers ->
+            def published = publishedByVersion.get(versionKey) ?: []
+            if (published.isEmpty()) {
+                return
+            }
+            def first = published.first()
+            finalizeStage.finalizeVersion(first.group, first.artifactId, first.version, published, expectedClassifiers)
+        }
+
         def itemErrors = maybeErrors.stream()
                 .filter { it.present }
-                .map    { it.get()   }
+                .map { it.get() }
                 .toList()
         return filterResult.errors + itemErrors
     }
 
-    /**
-     * One item's failure (a download error, a compile error, ...) must not abort the rest of the
-     * run — every stage call here is wrapped so an exception is logged and this item is skipped,
-     * leaving every other work item unaffected.
-     */
-    private Optional<PackageConversionException> publishOne(WorkItem item) {
+    private static String versionKey(WorkItem item) {
+        "${item.group}:${item.artifactId}:${item.version}"
+    }
+
+    private Optional<PackageConversionException> publishOne(WorkItem item,
+                                                             ConcurrentHashMap<String, List<PublishedClassifierJar>> publishedByVersion) {
         def logger = Logger.withTag(item.fullName)
         try {
             logger.verbose("Starting fetch (${item.version})")
             def resolvedBinary = fetchStage.fetch(item)
-            if(resolvedBinary.empty) {
+            if (resolvedBinary.empty) {
                 logger.info("Could not resolve sources")
                 return Optional.empty()
             }
@@ -86,8 +104,16 @@ class PackagesPipeline {
             def wrapperProject = projectStage.crateMavenProject(packagedBinary)
             logger.verbose("Starting compile JAR")
             def jar = compileStage.compile(wrapperProject)
-            logger.verbose("Starting publish jar to local maven")
-            publishStage.publishLocal(jar)
+            logger.verbose("Starting publish classified jar to local maven")
+            publishStage.publishClassifierJarLocal(jar)
+
+            def key = versionKey(item)
+            publishedByVersion.compute(key) { k, existing ->
+                def list = existing ?: []
+                list + new PublishedClassifierJar(
+                        item.group, item.artifactId, item.version,
+                        item.variant.classifier(), jar.jarPath)
+            }
         } catch (Exception e) {
             logger.error("Failed to process ${item.version}: ${e.class.simpleName}: ${e.message}")
             e.printStackTrace()
