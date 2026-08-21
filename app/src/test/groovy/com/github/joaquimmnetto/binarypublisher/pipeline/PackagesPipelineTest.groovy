@@ -58,6 +58,8 @@ packages:
         def installedDir = localRepo.resolve("com/example/mytool/1.0.0")
         Files.exists(installedDir.resolve("mytool-1.0.0-linux-x86_64.jar"))
         Files.exists(installedDir.resolve("mytool-1.0.0.pom"))
+        Files.exists(installedDir.resolve("mytool-1.0.0.module"))
+        installedDir.resolve("mytool-1.0.0.pom").text.contains("<packaging>pom</packaging>")
     }
 
     def "publishes nothing when the config has no resolvable packages"() {
@@ -82,6 +84,7 @@ packages:
 packages:
   com.example:multitool:
     versions: ["1.0.0"]
+    universal_variant: false
     variant_binaries:
       - os: linux
         arch: x64
@@ -99,6 +102,8 @@ packages:
         Files.exists(installedDir.resolve("multitool-1.0.0-linux-x86_64.jar"))
         Files.exists(installedDir.resolve("multitool-1.0.0-windows-x86_64.jar"))
         Files.exists(installedDir.resolve("multitool-1.0.0.pom"))
+        Files.exists(installedDir.resolve("multitool-1.0.0.module"))
+        installedDir.resolve("multitool-1.0.0.pom").text.count('<profile>') == 2
     }
 
     def "converts a tar.gz binary resource to a nested zip before embedding it in the published jar"() {
@@ -506,6 +511,81 @@ packages:
                         "binary for https://example.org/paralleltool-${version}-linux-x64.bin"
             }
         }
+    }
+
+    def "publishes an additive universal classifier bundling every plain os-arch binary, resolvable only by explicit classifier"() {
+        given:
+        def linuxBinary = Files.write(sourceDir.resolve("universaltool-linux"), "linux".bytes)
+        def windowsBinary = Files.write(sourceDir.resolve("universaltool-windows"), "windows".bytes)
+        def yamlFile = Files.writeString(configDir.resolve("packages.yaml"), """
+packages:
+  com.example:universaltool:
+    versions: ["1.0.0"]
+    variant_binaries:
+      - os: linux
+        arch: x64
+        path: ${linuxBinary}
+      - os: windows
+        arch: x64
+        path: ${windowsBinary}
+""")
+
+        when:
+        new PackagesPipeline(stagingDir, downloadDir, localRepo).publishAll(PackagesConfigFactory.read(yamlFile))
+
+        then:
+        def installedDir = localRepo.resolve("com/example/universaltool/1.0.0")
+        def universalJarPath = installedDir.resolve("universaltool-1.0.0-universal.jar")
+        Files.exists(universalJarPath)
+
+        new JarFile(universalJarPath.toFile()).withCloseable { jar ->
+            jar.getEntry("universaltool-linux-x86_64-1.0.0") != null
+            jar.getEntry("universaltool-windows-x86_64-1.0.0") != null
+        }
+
+        // Additive: the per-platform jars are still published exactly as before.
+        Files.exists(installedDir.resolve("universaltool-1.0.0-linux-x86_64.jar"))
+        Files.exists(installedDir.resolve("universaltool-1.0.0-windows-x86_64.jar"))
+
+        // Manual-only in the aggregator POM (explicit-classifier consumption, no auto-activation)...
+        def pomModel = installedDir.resolve("universaltool-1.0.0.pom").toFile()
+                .withReader('UTF-8') { new org.apache.maven.model.io.xpp3.MavenXpp3Reader().read(it) }
+        def universalProfile = pomModel.profiles.find { it.id == "universal" }
+        universalProfile != null
+        universalProfile.activation.os == null
+
+        // ...and excluded from Gradle Module Metadata's auto-selectable variants entirely.
+        def module = new groovy.json.JsonSlurper().parse(installedDir.resolve("universaltool-1.0.0.module").toFile())
+        !module.variants.any { it.name.toString().toLowerCase().contains("universal") }
+    }
+
+    def "skips the universal variant when universal_variant is set to false"() {
+        given:
+        def linuxBinary = Files.write(sourceDir.resolve("nouniversaltool-linux"), "linux".bytes)
+        def windowsBinary = Files.write(sourceDir.resolve("nouniversaltool-windows"), "windows".bytes)
+        def yamlFile = Files.writeString(configDir.resolve("packages.yaml"), """
+packages:
+  com.example:nouniversaltool:
+    versions: ["1.0.0"]
+    universal_variant: false
+    variant_binaries:
+      - os: linux
+        arch: x64
+        path: ${linuxBinary}
+      - os: windows
+        arch: x64
+        path: ${windowsBinary}
+""")
+
+        when:
+        new PackagesPipeline(stagingDir, downloadDir, localRepo).publishAll(PackagesConfigFactory.read(yamlFile))
+
+        then:
+        def installedDir = localRepo.resolve("com/example/nouniversaltool/1.0.0")
+        Files.exists(installedDir.resolve("nouniversaltool-1.0.0-linux-x86_64.jar"))
+        Files.exists(installedDir.resolve("nouniversaltool-1.0.0-windows-x86_64.jar"))
+        !Files.exists(installedDir.resolve("nouniversaltool-1.0.0-universal.jar"))
+        !installedDir.resolve("nouniversaltool-1.0.0.pom").text.contains("<id>universal</id>")
     }
 
     private static Path createTarGz(Path destination, Map<String, byte[]> entries) {

@@ -1,5 +1,7 @@
 package com.github.joaquimmnetto.binarypublisher.logging
 
+import com.github.joaquimmnetto.binarypublisher.domain.PackageDescription
+
 import java.time.Instant
 
 /**
@@ -49,6 +51,10 @@ class Logger {
     /** A logger that prefixes every message with {@code [tag]}, e.g. the package being processed. */
     static TaggedLogger withTag(String tag) {
         return new TaggedLogger(tag)
+    }
+
+    static TaggedLogger withTag(PackageDescription pack) {
+        return new TaggedLogger(pack.fullName)
     }
 
     private static String format(String level, String message) {

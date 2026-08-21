@@ -1,9 +1,11 @@
 package com.github.joaquimmnetto.binarypublisher.pipeline
 
+import com.github.joaquimmnetto.binarypublisher.domain.PackageDescription
 import com.github.joaquimmnetto.binarypublisher.domain.PackagingSpec
 import com.github.joaquimmnetto.binarypublisher.domain.ResolvedPackageBinary
 import com.github.joaquimmnetto.binarypublisher.logging.Logger
 import com.github.joaquimmnetto.binarypublisher.logging.TaggedLogger
+import groovy.transform.CompileStatic
 import groovy.transform.MapConstructor
 
 import java.nio.file.Files
@@ -40,17 +42,21 @@ import java.util.zip.ZipOutputStream
  */
 class SelectPackagedFiles {
 
-    ResolvedPackageBinary select(ResolvedPackageBinary resolved) {
+    ResolvedPackageBinary select(PackageDescription pack, ResolvedPackageBinary resolved) {
         PackagingSpec packaging = resolved.packaging
         if (!packaging) {
             return resolved
         }
-        TaggedLogger logger = Logger.withTag("${resolved.group}:${resolved.artifactId}:${resolved.version}:${resolved.classifier}")
+        TaggedLogger logger = Logger.withTag(pack)
+        def binaryPath = resolved.binaryPath
+        def stagingName = pack.stagingName()
         if (Files.isDirectory(resolved.binaryPath)) {
-            return selectFromDirectory(resolved, packaging, logger)
+            def filteredZip = selectFromDirectory(binaryPath, stagingName, packaging, logger)
+            return resolved.withBinaryPath(filteredZip)
         }
         if (isZip(resolved.binaryPath)) {
-            return selectFromZip(resolved, packaging, logger)
+            def filteredZip = selectFromZip(binaryPath, stagingName, packaging, logger)
+            return resolved.withBinaryPath(filteredZip)
         }
         logger.verbose "${resolved.binaryPath} is a plain file — nothing for packaging config to select from, using as-is"
         return resolved
@@ -62,34 +68,33 @@ class SelectPackagedFiles {
         final T entry = null
     }
 
-    private static ResolvedPackageBinary selectFromDirectory(ResolvedPackageBinary resolved, PackagingSpec packaging,
+    private static Path selectFromDirectory(Path binaryPath, String stagingName, PackagingSpec packaging,
                                                               TaggedLogger logger) {
-        List<Entry<Path>> dirEntries = Files.walk(resolved.binaryPath)
+        List<Entry<Path>> dirEntries = Files.walk(binaryPath)
                 .filter(path -> !Files.isDirectory(path))
-                .map { path -> new Entry<Path>(name: relativize(resolved.binaryPath, path), entry: path) }
-//                .sorted { e, o -> e.entry.compareTo(o?.entry) }
+                .map { path -> new Entry<Path>(name: relativize(binaryPath, path), entry: path) }
                 .toList()
 
         if (packaging.singleBinaryPattern) {
             def match = firstMatch(dirEntries, packaging.singleBinaryPattern).orElseThrow {
                 new IllegalStateException("packaging.single_binary_pattern '${packaging.singleBinaryPattern}' " +
-                        "matched no file under ${resolved.binaryPath}")
+                        "matched no file under ${binaryPath}")
             } as Entry<Path>
 
-            def destination = resolved.binaryPath.resolveSibling("${resolved.stagingName()}-single-binary")
+            def destination = binaryPath.resolveSibling("${stagingName}-single-binary")
             Files.createDirectories(destination.parent)
             Files.copy(match.entry, destination, StandardCopyOption.REPLACE_EXISTING)
             destination.toFile().setExecutable(true)
             logger.verbose "single_binary_pattern matched '${match.name}'; extracted as executable ${destination}"
-            return resolved.cloneWithBinaryPath(destination)
+            return destination
         }
 
-        List<Entry<Path>> filtered = filterEntries(dirEntries, packaging)
+        def filtered = filterEntries(dirEntries, packaging) as List<Entry<Path>>
         if (filtered.isEmpty()) {
             throw new IllegalStateException(
-                    "packaging config for ${resolved.stagingName()} left no surviving files under ${resolved.binaryPath}")
+                    "packaging config for ${stagingName} left no surviving files under ${binaryPath}")
         }
-        def destination = filteredZipDestination(resolved)
+        def destination = binaryPath.resolveSibling("${stagingName}-packaged.zip")
         Files.createDirectories(destination.parent)
         new ZipOutputStream(Files.newOutputStream(destination)).withCloseable { zipOut ->
             filtered.each { entry ->
@@ -100,39 +105,39 @@ class SelectPackagedFiles {
             }
         }
         logger.verbose "packaging config kept ${filtered.size()} of ${dirEntries.size()} file(s) into ${destination}"
-        return resolved.cloneWithBinaryPath(destination)
+        return destination
     }
 
-    private static ResolvedPackageBinary selectFromZip(ResolvedPackageBinary resolved, PackagingSpec packaging,
+    private static Path selectFromZip(Path binaryPath, String stagingName, PackagingSpec packaging,
                                                         TaggedLogger logger) {
-        new ZipFile(resolved.binaryPath.toFile()).withCloseable { zipFile ->
+        new ZipFile(binaryPath.toFile()).withCloseable { zipFile ->
             List<Entry<ZipEntry>> entries = zipFile.entries().toList().stream()
                     .filter { !it.directory }
-                    .map { entry -> new Entry(name: entry.name, entry: entry) }
+                    .map { entry -> new Entry<ZipEntry>(name: entry.name, entry: entry) }
                     .toList()
 
             if (packaging.singleBinaryPattern) {
                 def singleBinEntry = firstMatch(entries, packaging.singleBinaryPattern).orElseThrow {
                     new IllegalStateException("packaging.single_binary_pattern '${packaging.singleBinaryPattern}' " +
-                            "matched no entry in ${resolved.binaryPath}")
+                            "matched no entry in ${binaryPath}")
                 } as Entry<ZipEntry>
 
-                def destination = resolved.binaryPath.parent.resolve("${resolved.stagingName()}-single-binary")
+                def destination = binaryPath.resolveSibling("$stagingName-single-binary")
                 Files.createDirectories(destination.parent)
                 zipFile.getInputStream(singleBinEntry.entry).withCloseable { is ->
                     Files.copy(is, destination, StandardCopyOption.REPLACE_EXISTING)
                 }
                 destination.toFile().setExecutable(true)
                 logger.verbose "single_binary_pattern matched entry '${singleBinEntry.name}'; extracted as executable ${destination}"
-                return resolved.cloneWithBinaryPath(destination)
+                return destination
             }
 
-            List<Entry<ZipEntry>> filtered = filterEntries(entries, packaging)
+            def filtered = filterEntries(entries, packaging) as List<Entry<ZipEntry>>
             if (filtered.isEmpty()) {
                 throw new IllegalStateException(
-                        "packaging config for ${resolved.stagingName()} left no surviving entries in ${resolved.binaryPath}")
+                        "packaging config for ${stagingName} left no surviving entries in ${binaryPath}")
             }
-            Path destination = filteredZipDestination(resolved)
+            Path destination = binaryPath.resolveSibling("${stagingName}-packaged.zip")
             Files.createDirectories(destination.parent)
             new ZipOutputStream(Files.newOutputStream(destination)).withCloseable { zipOut ->
                 filtered.each { entry ->
@@ -144,7 +149,7 @@ class SelectPackagedFiles {
                 }
             }
             logger.verbose "packaging config kept ${filtered.size()} of ${entries.size()} entry(ies) into ${destination}"
-            return resolved.cloneWithBinaryPath(destination)
+            return destination
         }
     }
 
@@ -175,11 +180,6 @@ class SelectPackagedFiles {
     private static String stripBaseDir(String name) {
         int slash = name.indexOf('/')
         slash < 0 ? name : name.substring(slash + 1)
-    }
-
-
-    private static Path filteredZipDestination(ResolvedPackageBinary resolved) {
-        resolved.binaryPath.resolveSibling("${resolved.stagingName()}-packaged.zip")
     }
 
     private static boolean isZip(Path source) {

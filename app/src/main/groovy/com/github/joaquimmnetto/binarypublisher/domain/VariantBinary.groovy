@@ -26,8 +26,11 @@ class VariantBinary {
 
     /** Test and programmatic use — builds {@code remoteSources} from at most one url/github pair
      * (github wins when both are set, matching legacy single-source YAML). */
-    VariantBinary(String os, String arch, String release, String urlTemplate, String pathTemplate = null,
-                  String githubReleaseTemplate = null, PackagingSpec packaging = null) {
+    VariantBinary(String os, String arch, String release,
+                  String urlTemplate,
+                  String pathTemplate = null,
+                  String githubReleaseTemplate = null,
+                  PackagingSpec packaging = null) {
         this(os, arch, release, pathTemplate, legacyRemoteSources(urlTemplate, githubReleaseTemplate), packaging)
     }
 

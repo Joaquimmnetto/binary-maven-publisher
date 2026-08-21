@@ -1,6 +1,7 @@
 package com.github.joaquimmnetto.binarypublisher.pipeline
 
 import com.github.joaquimmnetto.binarypublisher.domain.BuiltJar
+import com.github.joaquimmnetto.binarypublisher.domain.VersionMetadata
 import com.github.joaquimmnetto.binarypublisher.logging.Logger
 import com.github.joaquimmnetto.binarypublisher.logging.TaggedLogger
 
@@ -28,28 +29,13 @@ import java.nio.file.Path
 import java.nio.file.Paths
 
 /**
- * Publishes a {@link BuiltJar} to a local (and optionally remote) Maven repository using the
- * Maven Resolver (Aether) libraries directly — no Maven installation required. The final stage of
- * the packages pipeline.
+ * Publishes classified wrapper jars and version-level metadata to a local (and optionally remote)
+ * Maven repository using the Maven Resolver (Aether) libraries directly.
  */
 class PublishArtifact {
 
     private final Path localRepoOverride
 
-    /**
-     * {@code PackagesPipeline} shares one {@code PublishArtifact} instance across every work
-     * item, which now run concurrently — and a local Maven repository is not safe for concurrent
-     * installs of the same groupId:artifactId even from independent {@code RepositorySystem}
-     * instances (each {@link #publish} call creates its own): installing updates a shared,
-     * artifact-level {@code maven-metadata-local.xml} (the file listing that artifactId's
-     * available versions) via read-merge-write, with no locking of its own guarding that cycle.
-     * Confirmed by direct reproduction: running ~30 versions of one artifactId through the real
-     * pipeline in parallel corrupted that metadata file (invalid trailing XML) and silently
-     * dropped roughly half the versions from it. Serializing just the install call — the only
-     * step that touches the shared local repository — fixes it while leaving fetch/normalize/
-     * scaffold/compile fully concurrent; a remote deploy target is a separate server expected to
-     * handle concurrent uploads itself, so it isn't included in the lock.
-     */
     private final Object localInstallLock = new Object()
 
     PublishArtifact(Path localRepoOverride = null) {
@@ -63,70 +49,103 @@ class PublishArtifact {
         return path
     }
 
-    void publishLocal(BuiltJar builtJar) {
-        publish(builtJar, null, null, null)
+    void publishVariantJarLocal(BuiltJar builtJar) {
+        publishVariantJar(builtJar, null, null, null)
     }
 
-    void publish(BuiltJar builtJar, String remoteMaven, String username, String password) {
-        def pom = requireFile(builtJar.pomPath)
+    /** @deprecated use {@link #publishVariantJarLocal} */
+    void publishLocal(BuiltJar builtJar) {
+        publishVariantJarLocal(builtJar)
+    }
+
+    void publishVersionMetadataLocal(VersionMetadata metadata) {
+        publishVersionMetadata(metadata, null, null, null)
+    }
+
+    void publishVariantJar(BuiltJar builtJar, String remoteMaven, String username, String password) {
         def jarFile = requireFile(builtJar.jarPath)
         String groupId = builtJar.group
         String artifactId = builtJar.artifactId
         String version = builtJar.version
         String classifier = builtJar.classifier
-        TaggedLogger logger = Logger.withTag(classifier ? "${groupId}:${artifactId}:${version}:${classifier}" : "${groupId}:${artifactId}:${version}")
-        String coordinates = "${groupId}:${artifactId}:${classifier ?: ''}:${version}"
+        TaggedLogger logger = Logger.withTag("${groupId}:${artifactId}:${version}:${classifier}")
+        String coordinates = "${groupId}:${artifactId}:${classifier}:${version}"
 
-        // 1. Initialize Maven Resolver System. It owns connection pools and file locks,
-        // so it has to be shut down again once we are done with it.
         RepositorySystem repoSystem = new RepositorySystemSupplier().get()
         try {
+            def session = newSession(repoSystem, logger)
             Path localRepoPath = localRepositoryPath()
-            logger.verbose "Using local repository at ${localRepoPath}"
-            DefaultRepositorySystemSession session = MavenRepositorySystemUtils.newSession()
-            session.setLocalRepositoryManager(repoSystem.newLocalRepositoryManager(
-                    session, new LocalRepository(localRepoPath.toString())))
-            session.setRepositoryListener(repositoryListener(logger))
-            session.setTransferListener(transferListener(logger))
-
-            // 2. Define Artifacts (JAR and existing POM). The classifier applies only to the
-            // jar — the POM describes the groupId:artifactId:version as a whole, not one variant.
-            // Aether artifacts are immutable: setFile() returns a new instance, so keep the result.
             Artifact jarArtifact = new DefaultArtifact(groupId, artifactId, classifier, "jar", version)
                     .setFile(jarFile.toAbsolutePath().toFile())
 
-            Artifact pomArtifact = new DefaultArtifact(groupId, artifactId, null, "pom", version)
-                    .setFile(pom.toAbsolutePath().toFile())
-
-            // 3. Always install into the local repository — as 'mvn deploy' does, since a
-            // remote-only deploy would leave nothing resolvable on this machine. Serialized
-            // (see localInstallLock) since the local repo isn't safe for concurrent installs.
-            logger.verbose "Installing ${coordinates} (jar+pom) to ${localRepoPath}"
+            logger.verbose "Installing ${coordinates} (jar) to ${localRepoPath}"
             synchronized (localInstallLock) {
-                repoSystem.install(session, new InstallRequest()
-                        .addArtifact(jarArtifact)
-                        .addArtifact(pomArtifact))
+                repoSystem.install(session, new InstallRequest().addArtifact(jarArtifact))
             }
 
-            // 4. No remote configured: the local install was the whole job.
             if (!remoteMaven) {
                 return
             }
 
-            logger.verbose "Deploying ${coordinates} (jar+pom) to ${remoteMaven}"
+            logger.verbose "Deploying ${coordinates} (jar) to ${remoteMaven}"
             repoSystem.deploy(session, new DeployRequest()
                     .addArtifact(jarArtifact)
+                    .setRepository(remoteRepository(remoteMaven, username, password)))
+        } finally {
+            repoSystem.shutdown()
+        }
+    }
+    void publishVersionMetadata(VersionMetadata metadata, String remoteMaven, String username, String password) {
+        def pom = requireFile(metadata.aggregatorPomPath)
+        def moduleFile = requireFile(metadata.gradleModulePath)
+        String groupId = metadata.group
+        String artifactId = metadata.artifactId
+        String version = metadata.version
+        TaggedLogger logger = Logger.withTag("${groupId}:${artifactId}:${version}")
+
+        RepositorySystem repoSystem = new RepositorySystemSupplier().get()
+        try {
+            def session = newSession(repoSystem, logger)
+            Path localRepoPath = localRepositoryPath()
+
+            Artifact pomArtifact = new DefaultArtifact(groupId, artifactId, null, "pom", version)
+                    .setFile(pom.toAbsolutePath().toFile())
+            Artifact moduleArtifact = new DefaultArtifact(groupId, artifactId, null, "module", version)
+                    .setFile(moduleFile.toAbsolutePath().toFile())
+
+            logger.verbose "Installing ${groupId}:${artifactId}:${version} (pom+module) to ${localRepoPath}"
+            synchronized (localInstallLock) {
+                repoSystem.install(session, new InstallRequest()
+                        .addArtifact(pomArtifact)
+                        .addArtifact(moduleArtifact))
+            }
+
+            if (!remoteMaven) {
+                return
+            }
+
+            logger.verbose "Deploying ${groupId}:${artifactId}:${version} (pom+module) to ${remoteMaven}"
+            repoSystem.deploy(session, new DeployRequest()
                     .addArtifact(pomArtifact)
+                    .addArtifact(moduleArtifact)
                     .setRepository(remoteRepository(remoteMaven, username, password)))
         } finally {
             repoSystem.shutdown()
         }
     }
 
+
+    private DefaultRepositorySystemSession newSession(RepositorySystem repoSystem, TaggedLogger logger) {
+        DefaultRepositorySystemSession session = MavenRepositorySystemUtils.newSession()
+        session.setLocalRepositoryManager(repoSystem.newLocalRepositoryManager(
+                session, new LocalRepository(localRepositoryPath().toString())))
+        session.setRepositoryListener(repositoryListener(logger))
+        session.setTransferListener(transferListener(logger))
+        return session
+    }
+
     protected static RemoteRepository remoteRepository(String url, String username, String password) {
         def builder = new RemoteRepository.Builder("maven-repo", "default", url)
-        // Some registries authenticate with a token in either field, so a single
-        // credential is valid — but silently publishing anonymously is not.
         if (username || password) {
             if (!username) {
                 throw new IllegalArgumentException("a password was given without a username")
@@ -140,11 +159,6 @@ class PublishArtifact {
         return builder.build()
     }
 
-    /**
-     * Follows Maven's own precedence, with the constructor's localRepoOverride taking priority
-     * over all of it: -Dmaven.repo.local, then the <localRepository> from ~/.m2/settings.xml,
-     * then the default cache location.
-     */
     protected Path localRepositoryPath() {
         if (localRepoOverride) {
             return localRepoOverride
@@ -192,8 +206,6 @@ class PublishArtifact {
 
             @Override
             void transferFailed(TransferEvent event) {
-                // Only uploads are worth reporting: before deploying metadata the resolver
-                // tries to fetch the existing copy, and that miss is normal for a new artifact.
                 if (event.requestType == TransferEvent.RequestType.PUT) {
                     logger.error "failed to upload ${event.resource.resourceName}: ${event.exception?.message}"
                 }

@@ -1,10 +1,6 @@
 package com.github.joaquimmnetto.binarypublisher.consumer
 
-import com.github.joaquimmnetto.binarypublisher.domain.ResolvedPackageBinary
 import com.github.joaquimmnetto.binarypublisher.domain.VariantBinary
-import com.github.joaquimmnetto.binarypublisher.pipeline.CompileAndJarProject
-import com.github.joaquimmnetto.binarypublisher.pipeline.PublishArtifact
-import com.github.joaquimmnetto.binarypublisher.pipeline.CreateWrapperProject
 import spock.lang.Shared
 import spock.lang.Specification
 
@@ -13,10 +9,7 @@ import java.nio.file.Path
 
 /**
  * Proves that an artifact published by our own pipeline is consumable by a REAL Maven build,
- * both via an explicit {@code <classifier>} and via os-maven-plugin's real
- * {@code ${os.detected.classifier}} property. Downloads a real Maven distribution (see
- * {@link MavenDistribution}) and resolves the real {@code kr.motd.maven:os-maven-plugin} the
- * first time this runs; both are cached under build/test-tools.
+ * via explicit classifier, os-maven-plugin, or parent POM with OS-activated profiles.
  */
 class MavenConsumerTest extends Specification {
 
@@ -40,6 +33,9 @@ class MavenConsumerTest extends Specification {
     Path publishRepo
 
     @Shared
+    Path stagingDir
+
+    @Shared
     Path mvnExecutable
 
     @Shared
@@ -53,30 +49,25 @@ class MavenConsumerTest extends Specification {
 
     def setupSpec() {
         publishRepo = Files.createTempDirectory("maven-consumer-publish-repo")
+        stagingDir = Files.createTempDirectory("maven-consumer-staging")
         mvnExecutable = MavenDistribution.mvnExecutable()
         mavenLocalCache = MavenDistribution.localRepoCache()
 
-        def stagingDir = Files.createTempDirectory("maven-consumer-staging")
         def binaryDir = Files.createTempDirectory("maven-consumer-binary")
         def binary = Files.write(binaryDir.resolve("greeter"), "greeter binary".bytes)
-
-        packageAndPublish(stagingDir, publishRepo, binary, EXPLICIT_CLASSIFIER)
 
         autoDetectedClassifier = detectOsMavenPluginClassifier()
         platformYamlVariant = CurrentPlatformYamlVariant.create()
         assert platformYamlVariant.classifier() == autoDetectedClassifier
-        packageAndPublish(stagingDir, publishRepo, binary, platformYamlVariant.classifier())
-    }
 
-    private static void packageAndPublish(Path stagingDir, Path publishRepo, Path binary, String classifier) {
-        def resolved = new ResolvedPackageBinary(binary, GROUP, ARTIFACT_ID, VERSION, classifier)
-        def project = new CreateWrapperProject(stagingDir).crateMavenProject(resolved)
-        def jar = new CompileAndJarProject().compile(project)
-        new PublishArtifact(publishRepo).publishLocal(jar)
+        ConsumerTestPublishSupport.publishClassifiersWithMetadata(
+                stagingDir, publishRepo, binary, GROUP, ARTIFACT_ID, VERSION,
+                [EXPLICIT_CLASSIFIER, autoDetectedClassifier])
     }
 
     def cleanupSpec() {
         deleteRecursively(publishRepo)
+        deleteRecursively(stagingDir)
     }
 
     def "resolves the dependency via an explicit <classifier>"() {
@@ -104,6 +95,22 @@ class MavenConsumerTest extends Specification {
         given:
         def projectDir = Files.createTempDirectory("maven-consumer-autodetect")
         def pom = writeConsumerPom(projectDir, '${os.detected.classifier}', true)
+        def outputDir = projectDir.resolve("resolved")
+
+        when:
+        copyDependencies(pom, outputDir)
+
+        then:
+        Files.exists(outputDir.resolve("greeter-1.0.0-${autoDetectedClassifier}.jar"))
+
+        cleanup:
+        deleteRecursively(projectDir)
+    }
+
+    def "resolves the platform jar via parent aggregator POM without declaring a classifier"() {
+        given:
+        def projectDir = Files.createTempDirectory("maven-consumer-parent")
+        def pom = writeChildWithParentPom(projectDir)
         def outputDir = projectDir.resolve("resolved")
 
         when:
@@ -162,6 +169,30 @@ class MavenConsumerTest extends Specification {
                   <classifier>${classifierExpression}</classifier>
                 </dependency>
               </dependencies>
+            </project>
+        """
+        pom
+    }
+
+    private Path writeChildWithParentPom(Path projectDir) {
+        def pom = projectDir.resolve("pom.xml")
+        pom.text = """
+            <project>
+              <modelVersion>4.0.0</modelVersion>
+              <parent>
+                <groupId>${GROUP}</groupId>
+                <artifactId>${ARTIFACT_ID}</artifactId>
+                <version>${VERSION}</version>
+              </parent>
+              <groupId>org.example.consumer</groupId>
+              <artifactId>child</artifactId>
+              <version>1.0.0</version>
+              <repositories>
+                <repository>
+                  <id>local-publish-repo</id>
+                  <url>file://${publishRepo}</url>
+                </repository>
+              </repositories>
             </project>
         """
         pom

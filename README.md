@@ -8,8 +8,12 @@ Once published, a non-JVM binary can be depended on like any normal Maven artifa
 through the exact same dependency mechanism your build already uses — including per-OS/arch
 variants via a real Maven classifier, so a build can pull down "the right binary for this platform"
 the same way `os-maven-plugin` (Maven) or `com.google.osdetector` (Gradle) already let you express
-that dependency. The published jar contains no real logic beyond an installer: the bundled resource
-itself, plus a small generated Java class that extracts it to disk when a consumer resolves it.
+that dependency. For each version the tool also installs an aggregator POM (OS-activated Maven
+profiles) and a Gradle Module Metadata (`.module`) file alongside the classified jars, so Gradle can
+resolve the right platform jar without an explicit classifier and Maven can inherit the platform
+choice via a parent POM. The published jar contains no real logic beyond an installer: the bundled
+resource itself, plus a small generated Java class that extracts it to disk when a consumer resolves
+it.
 
 ## Requirements
 
@@ -32,11 +36,15 @@ Python, Ruby, .NET, and a GitHub-releases-backed tool — every URL in it actual
 `~/.m2/repository`.
 
 Once it finishes, resolve one of the published artifacts from another project like any other Maven
-dependency, e.g. in Gradle:
+dependency. In Gradle you can pin a platform explicitly or rely on the published `.module` metadata
+(with native OS/arch attributes on the configuration):
 
 ```groovy
 dependencies {
+    // explicit classifier
     implementation "com.joaquimmnetto.binaries:nodejs:24.18.1:linux-x64"
+    // or classifier-free (Gradle picks the host platform variant from .module)
+    implementation "com.joaquimmnetto.binaries:nodejs:24.18.1"
 }
 ```
 
@@ -122,22 +130,28 @@ Flags may appear in any order. Without `--local-maven`, packages install into yo
 
 ## Architecture
 
-The tool is a small, explicit pipeline, run once per package/version/variant combination:
+The tool is a small, explicit pipeline. Each package/version/variant runs fetch through classified-jar
+publish in parallel; once every variant for a version has finished, a final step installs that
+version's aggregator POM and Gradle `.module` metadata:
 
 ```
 read config → resolve GitHub versions → expand into work items
-  → fetch → normalize archive → scaffold project → compile & jar → publish
+  → (parallel per variant) fetch → normalize → scaffold → compile & jar → publish classified jar
+  → (per version) generate aggregator POM + .module → publish version metadata
 ```
 
 Work items are processed in parallel. Source is organized by what each part of that pipeline needs:
 
-- **`cli`** — argument parsing and delegation only (`Main`).
+- **`cli`** — argument parsing and delegation (`Main`), plus `RepublishVersionMetadata` to rebuild
+  POM/`.module` for a version whose classified jars are already in a local repo.
 - **`domain`** — plain data objects with no I/O: the config model (`PackagesConfig`,
   `PackageDefinition`, `VariantBinary`) and the shape passed between pipeline stages (`WorkItem`,
-  `ResolvedPackageBinary`, `ScaffoldedProject`, `BuiltJar`).
+  `ResolvedPackageBinary`, `WrapperMavenProject`, `BuiltJar`, `PublishedClassifierJar`,
+  `VersionMetadata`, `PlatformPublication`).
 - **`pipeline`** — everything that does actual work, as one class per stage (`ReadPackagesConfig`,
   `ResolveGithubVersions`, `ExpandPackageVariants`, `FetchVariantBinary`, `NormalizeArchive`,
-  `ScaffoldWrapperProject`, `CompileAndJarProject`, `PublishArtifact`), orchestrated by
+  `CreateWrapperProject`, `CompileAndJarProject`, `PublishArtifact`, `FinalizeVersionPublication`
+  with `GenerateAggregatorPom` / `GenerateGradleModuleMetadata`), orchestrated by
   `PackagesPipeline`. Publishing goes straight through the Maven Resolver (Aether) libraries and the
   JDK's own compiler/jar tools — no Maven installation is ever invoked.
 - **`logging`** — a minimal, dependency-free logger (`Logger`) used throughout.
@@ -149,7 +163,9 @@ and known limitations.
 
 - Build: `./gradlew build`
 - Run all tests: `./gradlew test`
-- Run a single test class: `./gradlew test --tests "org.example.cli.AppTest"`
+- Run a single test class: `./gradlew test --tests "com.github.joaquimmnetto.binarypublisher.cli.AppTest"`
+- Rebuild aggregator POM + `.module` for an already-published version (classified jars must exist):
+  `./gradlew republishVersionMetadata --args="<local-repo> <groupId> <artifactId> <version> <classifier> [more classifiers...]"`
 
 `CLAUDE.md` has full contributor-facing documentation, including the rationale behind the pipeline
 design and every stage's behavior.

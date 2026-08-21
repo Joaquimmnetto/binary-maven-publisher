@@ -72,21 +72,16 @@ packages:
     github: ccache/ccache
     versions:
       from_github: true
-      constraint: '[4,latest['
-    # single_binary_pattern is a regex, matched against each archive entry's full original path
-    # (base directory included) — the first match is extracted alone, as an executable resource.
-    # Declared here at the package root, it applies to every variant below that doesn't declare
-    # its own packaging: block (see the windows variant, which does, since its release ships
-    # ccache.exe rather than ccache).
-    #
-    # include_pattern/exclude_pattern are the alternative, mutually exclusive mode — each a list of
-    # regexes, e.g. `include_pattern: ['.*/bin/.*\.bin$']` / `exclude_pattern: ['.*/bin/.*\.exe$']`
-    # — for keeping/dropping several files rather than extracting exactly one; ignore_base_dir
-    # (also usable standalone, without either mode) strips the archive's leading directory segment
-    # from whatever files survive, without changing what the patterns themselves are matched against.
+      constraint: '[4.13,latest['
     packaging:
       single_binary_pattern: '.*/ccache'
-
+    # universal_variant (defaults to true) publishes an additional 'universal' classifier that
+    # bundles every plain <os>-<arch> binary declared below into one self-selecting jar — the
+    # generated installer detects the host platform at consumer install time and extracts the
+    # matching binary. It's additive: the per-os/arch classifiers below are still published as-is.
+    # Only resolvable via an explicit classifier request (never auto-selected), since it isn't
+    # platform-specific. Set to false to skip it.
+    universal_variant: true
     variant_binaries:
       - os: linux
         arch: x64

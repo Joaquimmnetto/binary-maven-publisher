@@ -1,5 +1,6 @@
 package com.github.joaquimmnetto.binarypublisher.pipeline
 
+import com.github.joaquimmnetto.binarypublisher.domain.PackageDescription
 import com.github.joaquimmnetto.binarypublisher.domain.ResolvedPackageBinary
 import spock.lang.Specification
 import spock.lang.TempDir
@@ -19,8 +20,9 @@ class CompileAndJarProjectTest extends Specification {
     def "compiles a scaffolded project and jars it at target/<stagingName>-<version>.jar"() {
         given:
         def binaryPath = Files.write(sourceDir.resolve("mytool"), "#!/bin/sh\necho hi\n".bytes)
-        def resolved = new ResolvedPackageBinary(binaryPath, "com.example", "mytool", "1.0.0", "linux-x86_64")
-        def project = new CreateWrapperProject(stagingDir).crateMavenProject(resolved)
+        def resolved = new ResolvedPackageBinary(binaryPath)
+        def pack = new PackageDescription("com.example", "mytool", "1.0.0", "linux-x86_64")
+        def project = new CreateWrapperProject(stagingDir).crateMavenProject(pack, resolved)
 
         when:
         def builtJar = new CompileAndJarProject().compile(project)
@@ -36,15 +38,16 @@ class CompileAndJarProjectTest extends Specification {
 
         new JarFile(builtJar.jarPath.toFile()).withCloseable { jar ->
             jar.getEntry("mytool-linux-x86_64-1.0.0") != null
-            jar.getEntry("com/example/mytool/MytoolLinuxX64100JarInstaller.class") != null
+            jar.getEntry("com/example/mytool/MytoolJarInstaller.class") != null
         }
     }
 
     def "deletes any stale jar left over in target/ before writing the new one"() {
         given:
         def binaryPath = Files.write(sourceDir.resolve("mytool"), "#!/bin/sh\necho hi\n".bytes)
-        def resolved = new ResolvedPackageBinary(binaryPath, "com.example", "mytool", "1.0.0", "linux-x86_64")
-        def project = new CreateWrapperProject(stagingDir).crateMavenProject(resolved)
+        def resolved = new ResolvedPackageBinary(binaryPath)
+        def pack = new PackageDescription("com.example", "mytool", "1.0.0", "linux-x86_64")
+        def project = new CreateWrapperProject(stagingDir).crateMavenProject(pack, resolved)
         def target = Files.createDirectories(project.projectDir.resolve("target"))
         def staleJar = Files.write(target.resolve("stale-0.0.1.jar"), "not a real jar".bytes)
 

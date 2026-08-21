@@ -35,10 +35,7 @@ class FetchVariantBinaryTest extends Specification {
 
         then:
         resolved.binaryPath == binaryFile
-        resolved.group == "com.example"
-        resolved.artifactId == "mytool"
-        resolved.version == "1.0.0"
-        resolved.classifier == "linux-x86_64"
+        item.variant.classifier() == "linux-x86_64"
     }
 
     def "returns empty for a local-path variant whose file does not exist when ignoring missing sources"() {
@@ -83,7 +80,7 @@ class FetchVariantBinaryTest extends Specification {
         def resolved = fetchResolved(stage(downloadDir, fakeDownloadService), item)
 
         then:
-        resolved.classifier == "linux-x86_64"
+        item.variant.classifier() == "linux-x86_64"
         resolved.binaryPath == downloadDir.resolve("mytool").resolve("1.0.0").resolve("linux-x86_64").resolve("mytool.bin")
         Files.exists(resolved.binaryPath)
     }
@@ -104,8 +101,9 @@ class FetchVariantBinaryTest extends Specification {
         def resolved = items.collect { fetchResolved(fetchStage, it) }
 
         then:
-        resolved.every { it.artifactId == "nodejs" }
-        resolved.collect { it.classifier } as Set == ["linux-x86_64", "windows-x86_64"] as Set
+        items.every { it.artifactId == "nodejs" }
+        items.collect { it.variant.classifier() } as Set == ["linux-x86_64", "windows-x86_64"] as Set
+        resolved.size() == 2
     }
 
     def "downloads a github_release variant via GithubReleaseService, resolving its tag and asset name from the version"() {
@@ -136,7 +134,7 @@ class FetchVariantBinaryTest extends Specification {
         capturedAsset.assetName == "examplecli-x86_64-unknown-linux-musl"
         capturedToken == "ghp_exampleToken"
 
-        resolved.classifier == "linux-x86_64-musl"
+        item.variant.classifier() == "linux-x86_64-musl"
         resolved.binaryPath == downloadDir.resolve("examplecli").resolve("2.0.11").resolve("linux-x86_64-musl")
                 .resolve("examplecli-x86_64-unknown-linux-musl")
         Files.exists(resolved.binaryPath)

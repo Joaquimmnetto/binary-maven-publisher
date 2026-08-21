@@ -1,5 +1,6 @@
 package com.github.joaquimmnetto.binarypublisher.pipeline
 
+import com.github.joaquimmnetto.binarypublisher.domain.PackageDescription
 import org.apache.maven.model.Build
 import org.apache.maven.model.Model
 import org.apache.maven.model.Resource
@@ -57,22 +58,66 @@ class CreateWrapperProject {
         return cleaned
     }
 
-    WrapperMavenProject crateMavenProject(ResolvedPackageBinary resolved) {
-        String name = resolved.artifactId
-        Path projectDir = stagingDir.resolve(resolved.stagingName())
-        TaggedLogger logger = Logger.withTag("${resolved.group}:${resolved.artifactId}:${resolved.version}:${resolved.classifier}")
-        logger.verbose "Scaffolding project at ${projectDir} (name ${name})"
+    WrapperMavenProject crateMavenProject(PackageDescription pack, ResolvedPackageBinary resource) {
+        def stagingName = pack.stagingName()
+        Path projectDir = stagingDir.resolve(stagingName)
+        TaggedLogger logger = Logger.withTag(pack)
+        logger.verbose "Scaffolding project at ${projectDir} (name ${pack.artifactId})"
 
-        applyResource(projectDir, name, resolved.binaryPath, logger)
-        Path pomPath = applyPom(projectDir, resolved, logger)
-        applyEntrypoint(projectDir, name, resolved, logger)
+        cleanProjectDir(projectDir, logger)
+        applyResource(stagingName, projectDir, resource.binaryPath, logger)
+        Path pomPath = applyPom(projectDir, pack, logger)
+        applyEntrypoint(projectDir, stagingName, pack, logger)
 
         return new WrapperMavenProject(projectDir, pomPath,
-                resolved.group, resolved.artifactId, resolved.version, resolved.classifier,
-                resolved.stagingName())
+                pack.group, pack.artifactId, pack.version, pack.classifier,
+                stagingName)
     }
 
-    private static void applyResource(Path projectDir, String resourceName, Path resourcePath, TaggedLogger logger) {
+    /**
+     * Scaffolds the additive {@code universal} variant: one resource per bundled classifier,
+     * named after that classifier's own {@link PackageDescription#stagingName()} so bundled
+     * resources never collide, and an entrypoint (from {@code UniversalWrapperMain.java}) that
+     * detects the host platform at consumer install time and installs the matching resource.
+     * {@code pack.classifier} must be {@link PackageDescription#UNIVERSAL_CLASSIFIER}.
+     */
+    WrapperMavenProject crateUniversalMavenProject(PackageDescription pack, Map<String, ResolvedPackageBinary> resourcesByClassifier) {
+        if (resourcesByClassifier.isEmpty()) {
+            throw new IllegalArgumentException("universal variant needs at least one bundled classifier")
+        }
+        def stagingName = pack.stagingName()
+        Path projectDir = stagingDir.resolve(stagingName)
+        TaggedLogger logger = Logger.withTag(pack)
+        logger.verbose "Scaffolding universal project at ${projectDir} bundling ${resourcesByClassifier.keySet().sort()}"
+
+        cleanProjectDir(projectDir, logger)
+        Map<String, String> resourceNameByClassifier = resourcesByClassifier.collectEntries { classifier, resolved ->
+            String resourceName = new PackageDescription(pack.group, pack.artifactId, pack.version, classifier).stagingName()
+            applyResource(resourceName, projectDir, resolved.binaryPath, logger)
+            [(classifier): resourceName]
+        }
+        Path pomPath = applyPom(projectDir, pack, logger)
+        applyUniversalEntrypoint(projectDir, stagingName, pack, resourceNameByClassifier, logger)
+
+        return new WrapperMavenProject(projectDir, pomPath,
+                pack.group, pack.artifactId, pack.version, pack.classifier,
+                stagingName)
+    }
+
+    /**
+     * Wipes a variant's staging directory before regenerating it, so a scaffold produced under an
+     * older naming convention (e.g. a previous run's differently-named generated entrypoint class)
+     * never lingers alongside the fresh one and gets compiled into the jar too — the same "clean
+     * before rebuild" convention {@link CompileAndJarProject#compile} already applies to its own
+     * target/ output directory.
+     */
+    private static void cleanProjectDir(Path projectDir, TaggedLogger logger) {
+        if (projectDir.toFile().deleteDir()) {
+            logger.verbose "Deleted previous existing ${projectDir} directory"
+        }
+    }
+
+    private static void applyResource(String resourceName, Path projectDir, Path resourcePath, TaggedLogger logger) {
         if (!Files.exists(resourcePath)) {
             throw new IllegalArgumentException("cannot bundle resource $resourceName: file does not exist")
         }
@@ -88,12 +133,12 @@ class CreateWrapperProject {
         }
     }
 
-    private static Path applyPom(Path projectDir, ResolvedPackageBinary resolved, TaggedLogger logger) {
+    private static Path applyPom(Path projectDir, PackageDescription pack, TaggedLogger logger) {
         def model = new Model()
         model.modelVersion = "4.0.0"
-        model.groupId = resolved.group
-        model.artifactId = resolved.artifactId
-        model.version = resolved.version
+        model.groupId = pack.group
+        model.artifactId = pack.artifactId
+        model.version = pack.version
         model.packaging = "jar"
         model.name = "Executable Resource Wrapper"
 
@@ -112,10 +157,10 @@ class CreateWrapperProject {
         return pomPath
     }
 
-    private static void applyEntrypoint(Path projectDir, String stagingName, ResolvedPackageBinary resolved,
+    private static void applyEntrypoint(Path projectDir, String stagingName, PackageDescription pack,
                                          TaggedLogger logger) {
-        String className = "${asClassName(stagingName)}JarInstaller"
-        String packageName = asPackageName("${resolved.group}.${resolved.artifactId}")
+        String className = "${asClassName(pack.artifactId)}JarInstaller"
+        String packageName = asPackageName("${pack.group}.${pack.artifactId}")
         Path entrypointJavaFile = sourceMainDir(projectDir, packageName).resolve("${className}.java")
         String mainTemplatedStr = CreateWrapperProject.classLoader.getResourceAsStream("BinaryWrapperMain.java").text
         Files.createDirectories(entrypointJavaFile.parent)
@@ -123,12 +168,34 @@ class CreateWrapperProject {
         entrypointJavaFile.text = mainTemplatedStr
                 .replaceAll("%%%CLASS_NAME%%%", className)
                 .replaceAll("%%%JAVA_PACKAGE_NAME%%%", packageName)
-                .replaceAll("%%%PACKAGE_GROUP%%%", resolved.group)
+                .replaceAll("%%%PACKAGE_GROUP%%%", pack.group)
                 .replaceAll("%%%PACKAGE_NAME%%%", stagingName)
-                .replaceAll("%%%PACKAGE_VERSION%%%", resolved.version)
-                .replaceAll("%%%PACKAGE_CLASSIFIER%%%", resolved.classifier)
+                .replaceAll("%%%PACKAGE_VERSION%%%", pack.version)
+                .replaceAll("%%%PACKAGE_CLASSIFIER%%%", pack.classifier ?: "none")
                 .replaceAll("%%%PACKAGED_RESOURCES_STRARRAY%%%", "\"${stagingName}\"")
         logger.verbose "Generated wrapper class ${className} at ${entrypointJavaFile}"
+    }
+
+    private static void applyUniversalEntrypoint(Path projectDir, String stagingName, PackageDescription pack,
+                                                  Map<String, String> resourceNameByClassifier, TaggedLogger logger) {
+        String className = "${asClassName(pack.artifactId)}UniversalJarInstaller"
+        String packageName = asPackageName("${pack.group}.${pack.artifactId}")
+        Path entrypointJavaFile = sourceMainDir(projectDir, packageName).resolve("${className}.java")
+        String mainTemplatedStr = CreateWrapperProject.classLoader.getResourceAsStream("UniversalWrapperMain.java").text
+        Files.createDirectories(entrypointJavaFile.parent)
+        entrypointJavaFile.toFile().createNewFile()
+        String mapEntries = resourceNameByClassifier.collect { classifier, resourceName ->
+            "        PACKAGED_RESOURCES.put(\"${classifier}\", \"${resourceName}\");"
+        }.join("\n")
+        entrypointJavaFile.text = mainTemplatedStr
+                .replaceAll("%%%CLASS_NAME%%%", className)
+                .replaceAll("%%%JAVA_PACKAGE_NAME%%%", packageName)
+                .replaceAll("%%%PACKAGE_GROUP%%%", pack.group)
+                .replaceAll("%%%PACKAGE_NAME%%%", stagingName)
+                .replaceAll("%%%PACKAGE_VERSION%%%", pack.version)
+                .replaceAll("%%%PACKAGE_CLASSIFIER%%%", pack.classifier)
+                .replace("%%%PACKAGED_RESOURCES_MAP_ENTRIES%%%", mapEntries)
+        logger.verbose "Generated universal wrapper class ${className} at ${entrypointJavaFile}"
     }
 
     private static Path resourcesDir(Path projectDir) {
