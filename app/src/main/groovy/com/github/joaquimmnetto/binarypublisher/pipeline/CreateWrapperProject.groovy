@@ -64,6 +64,7 @@ class CreateWrapperProject {
         TaggedLogger logger = Logger.withTag(pack)
         logger.verbose "Scaffolding project at ${projectDir} (name ${pack.artifactId})"
 
+        cleanProjectDir(projectDir, logger)
         applyResource(stagingName, projectDir, resource.binaryPath, logger)
         Path pomPath = applyPom(projectDir, pack, logger)
         applyEntrypoint(projectDir, stagingName, pack, logger)
@@ -89,6 +90,7 @@ class CreateWrapperProject {
         TaggedLogger logger = Logger.withTag(pack)
         logger.verbose "Scaffolding universal project at ${projectDir} bundling ${resourcesByClassifier.keySet().sort()}"
 
+        cleanProjectDir(projectDir, logger)
         Map<String, String> resourceNameByClassifier = resourcesByClassifier.collectEntries { classifier, resolved ->
             String resourceName = new PackageDescription(pack.group, pack.artifactId, pack.version, classifier).stagingName()
             applyResource(resourceName, projectDir, resolved.binaryPath, logger)
@@ -100,6 +102,19 @@ class CreateWrapperProject {
         return new WrapperMavenProject(projectDir, pomPath,
                 pack.group, pack.artifactId, pack.version, pack.classifier,
                 stagingName)
+    }
+
+    /**
+     * Wipes a variant's staging directory before regenerating it, so a scaffold produced under an
+     * older naming convention (e.g. a previous run's differently-named generated entrypoint class)
+     * never lingers alongside the fresh one and gets compiled into the jar too — the same "clean
+     * before rebuild" convention {@link CompileAndJarProject#compile} already applies to its own
+     * target/ output directory.
+     */
+    private static void cleanProjectDir(Path projectDir, TaggedLogger logger) {
+        if (projectDir.toFile().deleteDir()) {
+            logger.verbose "Deleted previous existing ${projectDir} directory"
+        }
     }
 
     private static void applyResource(String resourceName, Path projectDir, Path resourcePath, TaggedLogger logger) {
@@ -144,7 +159,7 @@ class CreateWrapperProject {
 
     private static void applyEntrypoint(Path projectDir, String stagingName, PackageDescription pack,
                                          TaggedLogger logger) {
-        String className = "${asClassName(stagingName)}JarInstaller"
+        String className = "${asClassName(pack.artifactId)}JarInstaller"
         String packageName = asPackageName("${pack.group}.${pack.artifactId}")
         Path entrypointJavaFile = sourceMainDir(projectDir, packageName).resolve("${className}.java")
         String mainTemplatedStr = CreateWrapperProject.classLoader.getResourceAsStream("BinaryWrapperMain.java").text
@@ -163,7 +178,7 @@ class CreateWrapperProject {
 
     private static void applyUniversalEntrypoint(Path projectDir, String stagingName, PackageDescription pack,
                                                   Map<String, String> resourceNameByClassifier, TaggedLogger logger) {
-        String className = "${asClassName(stagingName)}JarInstaller"
+        String className = "${asClassName(pack.artifactId)}UniversalJarInstaller"
         String packageName = asPackageName("${pack.group}.${pack.artifactId}")
         Path entrypointJavaFile = sourceMainDir(projectDir, packageName).resolve("${className}.java")
         String mainTemplatedStr = CreateWrapperProject.classLoader.getResourceAsStream("UniversalWrapperMain.java").text

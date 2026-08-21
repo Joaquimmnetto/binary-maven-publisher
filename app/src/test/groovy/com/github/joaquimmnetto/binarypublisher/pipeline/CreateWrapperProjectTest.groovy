@@ -37,9 +37,9 @@ class CreateWrapperProjectTest extends Specification {
         Files.exists(project.pomPath)
         Files.exists(project.projectDir.resolve("src/main/resources/mytool-linux-x86_64-1.0.0"))
         Files.exists(project.projectDir.resolve(
-                "src/main/java/com/example/mytool/MytoolLinuxX8664100JarInstaller.java"))
+                "src/main/java/com/example/mytool/MytoolJarInstaller.java"))
         def generated = project.projectDir.resolve(
-                "src/main/java/com/example/mytool/MytoolLinuxX8664100JarInstaller.java").text
+                "src/main/java/com/example/mytool/MytoolJarInstaller.java").text
         generated.contains("package com.example.mytool;")
 
         // The generated pom must declare the real (plain) Maven artifactId, not the
@@ -97,7 +97,7 @@ class CreateWrapperProjectTest extends Specification {
         Files.exists(project.projectDir.resolve("src/main/resources/mytool-windows-x86_64-1.0.0"))
 
         def generated = project.projectDir.resolve(
-                "src/main/java/com/example/mytool/MytoolUniversal100JarInstaller.java").text
+                "src/main/java/com/example/mytool/MytoolUniversalJarInstaller.java").text
         generated.contains('PACKAGED_RESOURCES.put("linux-x86_64", "mytool-linux-x86_64-1.0.0");')
         generated.contains('PACKAGED_RESOURCES.put("windows-x86_64", "mytool-windows-x86_64-1.0.0");')
 

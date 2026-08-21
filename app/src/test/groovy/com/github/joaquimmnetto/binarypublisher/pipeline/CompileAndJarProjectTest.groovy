@@ -38,7 +38,7 @@ class CompileAndJarProjectTest extends Specification {
 
         new JarFile(builtJar.jarPath.toFile()).withCloseable { jar ->
             jar.getEntry("mytool-linux-x86_64-1.0.0") != null
-            jar.getEntry("com/example/mytool/MytoolLinuxX8664100JarInstaller.class") != null
+            jar.getEntry("com/example/mytool/MytoolJarInstaller.class") != null
         }
     }
 

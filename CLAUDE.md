@@ -303,7 +303,11 @@ GitHub API problem doesn't block version discovery for every other package.
      (`app/src/main/resources/BinaryWrapperMain.java`) by substituting `%%%CLASS_NAME%%%`,
      `%%%PACKAGE_GROUP%%%`, `%%%PACKAGE_NAME%%%`, `%%%PACKAGE_VERSION%%%`, and
      `%%%PACKAGED_RESOURCES_STRARRAY%%%` placeholders. The generated class name is
-     `<CapitalizedStagingName>WrapperMain`.
+     `<CapitalizedArtifactId>JarInstaller` — named after the plain artifactId alone, not the
+     classifier/version-qualified staging name, since the class only ever needs to be unique within
+     its own project's compile output (each variant compiles to its own separate jar); the bundled
+     *resource* file name still embeds the full staging name (os/arch/version) so multiple variants'
+     resources never collide on disk.
    - `WrapperClassName.java.txt`
      (`app/src/main/groovy/com/github/joaquimmnetto/binarypublisher/pipeline/WrapperClassName.java.txt`)
      is a hand-written, concrete example of what that template expands to — kept as a `.txt` so neither
@@ -385,7 +389,11 @@ is the multi-resource counterpart to `crateMavenProject` — a deliberately sepa
 overload) so the existing single-resource path and its template stay untouched. Each bundled
 classifier's resource is named after `new PackageDescription(group, artifactId, version,
 classifier).stagingName()` (the same naming convention single-variant jars already use), guaranteeing
-no collisions. Its entrypoint is generated from a **second** template,
+no collisions. Its generated class name is `<CapitalizedArtifactId>UniversalJarInstaller` — the
+same artifactId-only convention as the per-variant entrypoint, minus the version that would
+otherwise come from `pack.stagingName()` (the `universal` classifier itself never varies, so only
+the version would differ between installer classes without this). Its entrypoint is generated from
+a **second** template,
 `app/src/main/resources/UniversalWrapperMain.java`, a fork of `BinaryWrapperMain.java` that keeps
 the exact same zip-vs-executable extraction logic but replaces the hardcoded
 `PACKAGED_RESOURCES[0]` with a `Map<String, String>` (classifier → resource name, substituted via

@@ -50,7 +50,7 @@ class UniversalVariantInstallerTest extends Specification {
         def jar = new CompileAndJarProject().compile(project)
 
         def loader = new URLClassLoader([jar.jarPath.toUri().toURL()] as URL[], this.class.classLoader)
-        return Class.forName("com.example.mytool.MytoolUniversal100JarInstaller", true, loader)
+        return Class.forName("com.example.mytool.MytoolUniversalJarInstaller", true, loader)
     }
 
     def "detects the host classifier and installs the matching bundled resource"() {
