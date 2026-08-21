@@ -1,5 +1,6 @@
 package com.github.joaquimmnetto.binarypublisher.pipeline
 
+import com.github.joaquimmnetto.binarypublisher.domain.PackageDescription
 import com.github.joaquimmnetto.binarypublisher.domain.ResolvedPackageBinary
 import spock.lang.Specification
 import spock.lang.TempDir
@@ -18,10 +19,11 @@ class CreateWrapperProjectTest extends Specification {
     def "scaffolds a single-file binary as a plain copied resource under its staging name"() {
         given:
         def binaryPath = Files.write(sourceDir.resolve("mytool"), "#!/bin/sh\necho hi\n".bytes)
-        def resolved = new ResolvedPackageBinary(binaryPath, "com.example", "mytool", "1.0.0", "linux-x86_64")
+        def resolved = new ResolvedPackageBinary(binaryPath)
+        def pack = new PackageDescription("com.example", "mytool", "1.0.0", "linux-x86_64")
 
         when:
-        def project = new CreateWrapperProject(stagingDir).crateMavenProject(resolved)
+        def project = new CreateWrapperProject(stagingDir).crateMavenProject(pack, resolved)
 
         then:
         project.projectDir == stagingDir.resolve("mytool-linux-x86_64-1.0.0")
@@ -35,9 +37,9 @@ class CreateWrapperProjectTest extends Specification {
         Files.exists(project.pomPath)
         Files.exists(project.projectDir.resolve("src/main/resources/mytool-linux-x86_64-1.0.0"))
         Files.exists(project.projectDir.resolve(
-                "src/main/java/com/example/mytool/MytoolLinuxX64100JarInstaller.java"))
+                "src/main/java/com/example/mytool/MytoolLinuxX8664100JarInstaller.java"))
         def generated = project.projectDir.resolve(
-                "src/main/java/com/example/mytool/MytoolLinuxX64100JarInstaller.java").text
+                "src/main/java/com/example/mytool/MytoolLinuxX8664100JarInstaller.java").text
         generated.contains("package com.example.mytool;")
 
         // The generated pom must declare the real (plain) Maven artifactId, not the
@@ -51,10 +53,11 @@ class CreateWrapperProjectTest extends Specification {
         given:
         def toolDir = Files.createDirectories(sourceDir.resolve("mytooldir-dir"))
         Files.write(toolDir.resolve("bin.sh"), "echo hi".bytes)
-        def resolved = new ResolvedPackageBinary(toolDir, "com.example", "mytooldir", "2.0.0", "windows-x86_64")
+        def resolved = new ResolvedPackageBinary(toolDir)
+        def pack = new PackageDescription("com.example", "mytooldir", "2.0.0", "windows-x86_64")
 
         when:
-        def project = new CreateWrapperProject(stagingDir).crateMavenProject(resolved)
+        def project = new CreateWrapperProject(stagingDir).crateMavenProject(pack, resolved)
 
         then:
         Files.exists(project.projectDir.resolve("src/main/resources/mytooldir-windows-x86_64-2.0.0"))
@@ -63,10 +66,11 @@ class CreateWrapperProjectTest extends Specification {
 
     def "fails fast when the resolved binary does not exist on disk"() {
         given:
-        def resolved = new ResolvedPackageBinary(sourceDir.resolve("missing"), "com.example", "mytool", "1.0.0", "linux-x86_64")
+        def resolved = new ResolvedPackageBinary(sourceDir.resolve("missing"))
+        def pack = new PackageDescription("com.example", "mytool", "1.0.0", "linux-x86_64")
 
         when:
-        new CreateWrapperProject(stagingDir).crateMavenProject(resolved)
+        new CreateWrapperProject(stagingDir).crateMavenProject(pack, resolved)
 
         then:
         thrown(IllegalArgumentException)

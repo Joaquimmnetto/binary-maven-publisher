@@ -37,7 +37,7 @@ class RepublishVersionMetadata {
             if (!Files.exists(jar)) {
                 throw new IllegalStateException("Missing jar: ${jar}")
             }
-            new PublishedClassifierJar(group, artifactId, version, classifier, jar)
+            new PublishedClassifierJar(group, artifactId, version, classifier, jar, jar)
         }
 
         Path staging = versionDir.resolve('.metadata-staging')

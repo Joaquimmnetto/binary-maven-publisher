@@ -9,17 +9,17 @@ class PublishedClassifierJar {
     final String artifactId
     final String version
     final String classifier
-    final Path jarPath
+    final Path artifact
+    final Path jar
 
-    PublishedClassifierJar(String group, String artifactId, String version, String classifier, Path jarPath) {
+    PublishedClassifierJar(String group, String artifactId, String version, String classifier,
+                           Path variantArtifact,
+                           Path variantJar) {
         this.group = group
         this.artifactId = artifactId
         this.version = version
         this.classifier = classifier
-        this.jarPath = jarPath
-    }
-
-    String versionKey() {
-        "${group}:${artifactId}:${version}"
+        this.artifact = variantArtifact
+        this.jar = variantJar
     }
 }

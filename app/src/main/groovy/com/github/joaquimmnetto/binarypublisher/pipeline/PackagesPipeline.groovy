@@ -2,9 +2,11 @@ package com.github.joaquimmnetto.binarypublisher.pipeline
 
 import com.github.joaquimmnetto.binarypublisher.domain.PackagesConfig
 import com.github.joaquimmnetto.binarypublisher.domain.PublishedClassifierJar
+import com.github.joaquimmnetto.binarypublisher.domain.VersionMetadata
 import com.github.joaquimmnetto.binarypublisher.domain.WorkItem
 import com.github.joaquimmnetto.binarypublisher.exceptions.PackageConversionException
 import com.github.joaquimmnetto.binarypublisher.logging.Logger
+import com.github.joaquimmnetto.binarypublisher.logging.TaggedLogger
 
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
@@ -56,16 +58,13 @@ class PackagesPipeline {
         def workItems = packageVariantsStage.expand(filterResult.config)
         Logger.verbose "Expanded ${workItems.size()} work item(s)"
 
+        def publishedByVersion = new ConcurrentHashMap<String, List<PublishedClassifierJar>>()
+        def variantErrors = workItems.stream()
+                .parallel()
+                .map { publishVariantJar(it, publishedByVersion) }
+                .toList()
         def expectedByVersion = workItems.groupBy { versionKey(it) }
                 .collectEntries { key, items -> [(key): items.collect { it.variant.classifier() } as Set] }
-
-        def publishedByVersion = new ConcurrentHashMap<String, List<PublishedClassifierJar>>()
-
-        def maybeErrors = workItems.stream()
-                .parallel()
-                .map { publishOne(it, publishedByVersion) }
-                .toList()
-
         expectedByVersion.each { String versionKey, Set<String> expectedClassifiers ->
             def published = publishedByVersion.get(versionKey) ?: []
             if (published.isEmpty()) {
@@ -75,50 +74,52 @@ class PackagesPipeline {
             finalizeStage.finalizeVersion(first.group, first.artifactId, first.version, published, expectedClassifiers)
         }
 
-        def itemErrors = maybeErrors.stream()
+        def itemErrors = variantErrors.stream()
                 .filter { it.present }
                 .map { it.get() }
                 .toList()
         return filterResult.errors + itemErrors
     }
 
-    private static String versionKey(WorkItem item) {
-        "${item.group}:${item.artifactId}:${item.version}"
-    }
-
-    private Optional<PackageConversionException> publishOne(WorkItem item,
-                                                             ConcurrentHashMap<String, List<PublishedClassifierJar>> publishedByVersion) {
-        def logger = Logger.withTag(item.fullName)
+    private Optional<PackageConversionException> publishVariantJar(WorkItem item,
+                                                                   ConcurrentHashMap<String, List<PublishedClassifierJar>> publishedJars) {
+        def pack = item.packageDescription
+        def logger = Logger.withTag(pack)
         try {
-            logger.verbose("Starting fetch (${item.version})")
+            logger.verbose("Starting fetch (${pack.version})")
             def resolvedBinary = fetchStage.fetch(item)
             if (resolvedBinary.empty) {
-                logger.info("Could not resolve sources")
+                logger.info("Could not resolve sources for this variant")
                 return Optional.empty()
             }
             logger.verbose("Starting normalize")
-            def normalizedBinary = normalizeStage.normalizeToZip(resolvedBinary.get())
+            def normalizedBinary = normalizeStage.normalizeToZip(pack, resolvedBinary.get())
             logger.verbose("Starting select packaged files")
-            def packagedBinary = packagingStage.select(normalizedBinary)
+            def packagedBinary = packagingStage.select(pack, normalizedBinary)
             logger.verbose("Starting create maven project stage")
-            def wrapperProject = projectStage.crateMavenProject(packagedBinary)
+            def wrapperProject = projectStage.crateMavenProject(pack, packagedBinary)
             logger.verbose("Starting compile JAR")
             def jar = compileStage.compile(wrapperProject)
-            logger.verbose("Starting publish classified jar to local maven")
-            publishStage.publishClassifierJarLocal(jar)
+            logger.verbose("Starting publish variant jar to local maven")
+            publishStage.publishVariantJarLocal(jar)
 
-            def key = versionKey(item)
-            publishedByVersion.compute(key) { k, existing ->
+            publishedJars.compute(versionKey(item)) { k, existing ->
                 def list = existing ?: []
                 list + new PublishedClassifierJar(
-                        item.group, item.artifactId, item.version,
-                        item.variant.classifier(), jar.jarPath)
+                        pack.group, pack.artifactId, pack.version,
+                        pack.classifier,
+                        packagedBinary.binaryPath,
+                        jar.jarPath)
             }
         } catch (Exception e) {
             logger.error("Failed to process ${item.version}: ${e.class.simpleName}: ${e.message}")
             e.printStackTrace()
-            return Optional.of(new PackageConversionException(item.fullName, e))
+            return Optional.of(new PackageConversionException(item.packageDescription.fullName, e))
         }
         return Optional.empty()
+    }
+
+    private static String versionKey(WorkItem item) {
+        "${item.group}:${item.artifactId}:${item.version}"
     }
 }

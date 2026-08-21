@@ -28,8 +28,8 @@ class GenerateGradleModuleMetadata {
         }.collectMany { jar ->
             def platform = PlatformPublication.parse(jar.classifier)
             String fileName = "${artifactId}-${version}-${jar.classifier}.jar"
-            long size = Files.size(jar.jarPath)
-            String sha512 = sha512Hex(jar.jarPath)
+            long size = Files.size(jar.jar)
+            String sha512 = sha512Hex(jar.jar)
             def fileEntry = [
                     name  : fileName,
                     url   : fileName,

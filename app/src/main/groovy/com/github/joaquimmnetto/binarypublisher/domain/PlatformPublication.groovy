@@ -106,6 +106,7 @@ class PlatformPublication {
             case 'linux': return 'linux'
             case 'windows': return 'windows'
             case 'osx': return 'macos'
+            case 'freebsd': return 'freebsd'
             default: throw new IllegalArgumentException("unsupported os: ${osPrefix}")
         }
     }

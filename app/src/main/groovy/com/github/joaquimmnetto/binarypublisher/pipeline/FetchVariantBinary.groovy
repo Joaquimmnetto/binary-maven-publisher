@@ -43,7 +43,7 @@ class FetchVariantBinary {
 
     Optional<ResolvedPackageBinary> fetch(WorkItem item) {
         VariantBinary variant = item.variant
-        TaggedLogger logger = Logger.withTag(item.fullName)
+        TaggedLogger logger = Logger.withTag(item.packageDescription)
         if (variant.local) {
             return fetchLocal(item, logger)
         } else {
@@ -65,7 +65,7 @@ class FetchVariantBinary {
         logger.info "Using local binary for ${classifier}:${item.version} at ${binaryPath}"
         logger.verbose "${binaryPath} is ${Files.size(binaryPath)} byte(s)"
         return Optional.of(
-            new ResolvedPackageBinary(binaryPath, item.group, item.artifactId, item.version, classifier, item.packaging)
+            new ResolvedPackageBinary(binaryPath, item.packaging)
         )
     }
 
@@ -107,14 +107,14 @@ class FetchVariantBinary {
 
         if (Files.exists(destination)) {
             logger.info "Using cached download for ${classifier}:${item.version} at ${destination}"
-            return new ResolvedPackageBinary(destination, item.group, item.artifactId, item.version, classifier, item.packaging)
+            return new ResolvedPackageBinary(destination, item.packaging)
         }
 
         logger.info "Downloading ${classifier}:${item.version} from ${url} to ${destination}"
         logger.verbose "Destination: ${destination}"
         Path binaryPath = downloadService.download(url, destination)
         logger.verbose "Downloaded ${Files.size(binaryPath)} byte(s) to ${binaryPath}"
-        new ResolvedPackageBinary(binaryPath, item.group, item.artifactId, item.version, classifier, item.packaging)
+        return new ResolvedPackageBinary(binaryPath, item.packaging)
     }
 
     private ResolvedPackageBinary fetchRemoteGithub(WorkItem item, String githubReleaseTemplate, TaggedLogger logger) {
@@ -125,14 +125,14 @@ class FetchVariantBinary {
 
         if (Files.exists(destination)) {
             logger.info "Using cached download for ${classifier}:${item.version} at ${destination}"
-            return new ResolvedPackageBinary(destination, item.group, item.artifactId, item.version, classifier, item.packaging)
+            return new ResolvedPackageBinary(destination, item.packaging)
         }
 
         logger.info "Downloading ${classifier}:${item.version} from GitHub release ${item.githubRepo}@${asset.tag}"
         logger.verbose "Asset: ${asset.assetName}, destination: ${destination}"
         Path binaryPath = githubReleaseService.downloadAsset(item.githubRepo, asset, destination, item.githubToken)
         logger.verbose "Downloaded ${Files.size(binaryPath)} byte(s) to ${binaryPath}"
-        new ResolvedPackageBinary(binaryPath, item.group, item.artifactId, item.version, classifier, item.packaging)
+        return new ResolvedPackageBinary(binaryPath, item.packaging)
     }
 
     private static String fileName(URI url) {

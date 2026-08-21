@@ -49,20 +49,20 @@ class PublishArtifact {
         return path
     }
 
-    void publishClassifierJarLocal(BuiltJar builtJar) {
-        publishClassifierJar(builtJar, null, null, null)
+    void publishVariantJarLocal(BuiltJar builtJar) {
+        publishVariantJar(builtJar, null, null, null)
     }
 
-    /** @deprecated use {@link #publishClassifierJarLocal} */
+    /** @deprecated use {@link #publishVariantJarLocal} */
     void publishLocal(BuiltJar builtJar) {
-        publishClassifierJarLocal(builtJar)
+        publishVariantJarLocal(builtJar)
     }
 
     void publishVersionMetadataLocal(VersionMetadata metadata) {
         publishVersionMetadata(metadata, null, null, null)
     }
 
-    void publishClassifierJar(BuiltJar builtJar, String remoteMaven, String username, String password) {
+    void publishVariantJar(BuiltJar builtJar, String remoteMaven, String username, String password) {
         def jarFile = requireFile(builtJar.jarPath)
         String groupId = builtJar.group
         String artifactId = builtJar.artifactId
@@ -95,7 +95,6 @@ class PublishArtifact {
             repoSystem.shutdown()
         }
     }
-
     void publishVersionMetadata(VersionMetadata metadata, String remoteMaven, String username, String password) {
         def pom = requireFile(metadata.aggregatorPomPath)
         def moduleFile = requireFile(metadata.gradleModulePath)
@@ -134,6 +133,7 @@ class PublishArtifact {
             repoSystem.shutdown()
         }
     }
+
 
     private DefaultRepositorySystemSession newSession(RepositorySystem repoSystem, TaggedLogger logger) {
         DefaultRepositorySystemSession session = MavenRepositorySystemUtils.newSession()

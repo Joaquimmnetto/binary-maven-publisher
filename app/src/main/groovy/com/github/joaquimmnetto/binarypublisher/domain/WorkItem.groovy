@@ -31,7 +31,11 @@ class WorkItem {
         this.packaging = packaging
     }
 
-    String getFullName() {
-        return "${group}:${artifactId}:${version}:${variant.classifier()}"
+//    String getFullName() {
+//        return "${group}:${artifactId}:${version}:${variant.classifier()}"
+//    }
+
+    PackageDescription getPackageDescription() {
+        return new PackageDescription(group, artifactId, version, variant.classifier())
     }
 }

@@ -1,5 +1,6 @@
 package com.github.joaquimmnetto.binarypublisher.pipeline
 
+import com.github.joaquimmnetto.binarypublisher.domain.PackageDescription
 import com.github.joaquimmnetto.binarypublisher.domain.PackagingSpec
 import com.github.joaquimmnetto.binarypublisher.domain.ResolvedPackageBinary
 import spock.lang.Specification
@@ -16,13 +17,17 @@ class SelectPackagedFilesTest extends Specification {
     @TempDir
     Path tempDir
 
+    private static PackageDescription pack(String artifactId, String version, String classifier = "linux-x86_64") {
+        new PackageDescription("com.example", artifactId, version, classifier)
+    }
+
     def "passes through unchanged when the resolved binary has no packaging config"() {
         given:
         def source = Files.write(tempDir.resolve("plain.bin"), "just bytes".bytes)
-        def resolved = new ResolvedPackageBinary(source, "com.example", "mytool", "1.0.0", "linux-x86_64")
+        def resolved = new ResolvedPackageBinary(source)
 
         when:
-        def result = new SelectPackagedFiles().select(resolved)
+        def result = new SelectPackagedFiles().select(pack("mytool", "1.0.0"), resolved)
 
         then:
         result.is(resolved)
@@ -32,10 +37,10 @@ class SelectPackagedFilesTest extends Specification {
         given:
         def source = Files.write(tempDir.resolve("plain.bin"), "just bytes".bytes)
         def packaging = new PackagingSpec(".*/ccache")
-        def resolved = new ResolvedPackageBinary(source, "com.example", "mytool", "1.0.0", "linux-x86_64", packaging)
+        def resolved = new ResolvedPackageBinary(source, packaging)
 
         when:
-        def result = new SelectPackagedFiles().select(resolved)
+        def result = new SelectPackagedFiles().select(pack("mytool", "1.0.0"), resolved)
 
         then:
         result.is(resolved)
@@ -47,11 +52,10 @@ class SelectPackagedFilesTest extends Specification {
                 "ccache-4.4.0/ccache"    : "binary content",
                 "ccache-4.4.0/README.md" : "docs",
         ])
-        def resolved = new ResolvedPackageBinary(zip, "com.example", "ccache", "4.4.0", "linux-x86_64",
-                new PackagingSpec(".*/ccache"))
+        def resolved = new ResolvedPackageBinary(zip, new PackagingSpec(".*/ccache"))
 
         when:
-        def result = new SelectPackagedFiles().select(resolved)
+        def result = new SelectPackagedFiles().select(pack("ccache", "4.4.0"), resolved)
 
         then:
         !Files.isDirectory(result.binaryPath)
@@ -65,11 +69,10 @@ class SelectPackagedFilesTest extends Specification {
         def dir = tempDir.resolve("ccache-dir")
         writeFile(dir.resolve("ccache-4.4.0/ccache"), "binary content")
         writeFile(dir.resolve("ccache-4.4.0/README.md"), "docs")
-        def resolved = new ResolvedPackageBinary(dir, "com.example", "ccache", "4.4.0", "linux-x86_64",
-                new PackagingSpec(".*/ccache"))
+        def resolved = new ResolvedPackageBinary(dir, new PackagingSpec(".*/ccache"))
 
         when:
-        def result = new SelectPackagedFiles().select(resolved)
+        def result = new SelectPackagedFiles().select(pack("ccache", "4.4.0"), resolved)
 
         then:
         !Files.isDirectory(result.binaryPath)
@@ -80,11 +83,10 @@ class SelectPackagedFilesTest extends Specification {
     def "single_binary_pattern throws when no entry matches, in a zip source"() {
         given:
         def zip = createZip(tempDir.resolve("ccache.zip"), ["ccache-4.4.0/README.md": "docs"])
-        def resolved = new ResolvedPackageBinary(zip, "com.example", "ccache", "4.4.0", "linux-x86_64",
-                new PackagingSpec(".*/ccache"))
+        def resolved = new ResolvedPackageBinary(zip, new PackagingSpec(".*/ccache"))
 
         when:
-        new SelectPackagedFiles().select(resolved)
+        new SelectPackagedFiles().select(pack("ccache", "4.4.0"), resolved)
 
         then:
         thrown(IllegalStateException)
@@ -94,11 +96,10 @@ class SelectPackagedFilesTest extends Specification {
         given:
         def dir = tempDir.resolve("ccache-dir")
         writeFile(dir.resolve("ccache-4.4.0/README.md"), "docs")
-        def resolved = new ResolvedPackageBinary(dir, "com.example", "ccache", "4.4.0", "linux-x86_64",
-                new PackagingSpec(".*/ccache"))
+        def resolved = new ResolvedPackageBinary(dir, new PackagingSpec(".*/ccache"))
 
         when:
-        new SelectPackagedFiles().select(resolved)
+        new SelectPackagedFiles().select(pack("ccache", "4.4.0"), resolved)
 
         then:
         thrown(IllegalStateException)
@@ -112,10 +113,10 @@ class SelectPackagedFilesTest extends Specification {
                 "README.md"   : "docs",
         ])
         def packaging = new PackagingSpec(null, false, ['.*\\.bin$'], [])
-        def resolved = new ResolvedPackageBinary(zip, "com.example", "tool", "1.0.0", "linux-x86_64", packaging)
+        def resolved = new ResolvedPackageBinary(zip, packaging)
 
         when:
-        def result = new SelectPackagedFiles().select(resolved)
+        def result = new SelectPackagedFiles().select(pack("tool", "1.0.0"), resolved)
 
         then:
         readZipEntries(result.binaryPath) == ["bin/tool.bin": "bin content"]
@@ -129,10 +130,10 @@ class SelectPackagedFilesTest extends Specification {
                 "README.md"   : "docs",
         ])
         def packaging = new PackagingSpec(null, false, [], ['.*\\.exe$'])
-        def resolved = new ResolvedPackageBinary(zip, "com.example", "tool", "1.0.0", "linux-x86_64", packaging)
+        def resolved = new ResolvedPackageBinary(zip, packaging)
 
         when:
-        def result = new SelectPackagedFiles().select(resolved)
+        def result = new SelectPackagedFiles().select(pack("tool", "1.0.0"), resolved)
 
         then:
         readZipEntries(result.binaryPath) == [
@@ -149,10 +150,10 @@ class SelectPackagedFilesTest extends Specification {
         ])
         // both patterns match "bin/tool.exe" — exclude must win
         def packaging = new PackagingSpec(null, false, ['bin/tool\\..*'], ['.*\\.exe$'])
-        def resolved = new ResolvedPackageBinary(zip, "com.example", "tool", "1.0.0", "linux-x86_64", packaging)
+        def resolved = new ResolvedPackageBinary(zip, packaging)
 
         when:
-        def result = new SelectPackagedFiles().select(resolved)
+        def result = new SelectPackagedFiles().select(pack("tool", "1.0.0"), resolved)
 
         then:
         readZipEntries(result.binaryPath) == ["bin/tool.bin": "bin content"]
@@ -166,10 +167,10 @@ class SelectPackagedFilesTest extends Specification {
                 "README.md"   : "docs",
         ])
         def packaging = new PackagingSpec(null, false, ['.*\\.bin$', '.*\\.dll$'], [])
-        def resolved = new ResolvedPackageBinary(zip, "com.example", "tool", "1.0.0", "linux-x86_64", packaging)
+        def resolved = new ResolvedPackageBinary(zip, packaging)
 
         when:
-        def result = new SelectPackagedFiles().select(resolved)
+        def result = new SelectPackagedFiles().select(pack("tool", "1.0.0"), resolved)
 
         then:
         readZipEntries(result.binaryPath) == [
@@ -187,10 +188,10 @@ class SelectPackagedFilesTest extends Specification {
         // The pattern only matches because it includes the base dir prefix — proof matching still
         // happens against the original, un-stripped path even though ignoreBaseDir is set.
         def packaging = new PackagingSpec(null, true, ['ccache-4\\.4\\.0/bin/.*\\.bin$'], [])
-        def resolved = new ResolvedPackageBinary(zip, "com.example", "ccache", "4.4.0", "linux-x86_64", packaging)
+        def resolved = new ResolvedPackageBinary(zip, packaging)
 
         when:
-        def result = new SelectPackagedFiles().select(resolved)
+        def result = new SelectPackagedFiles().select(pack("ccache", "4.4.0"), resolved)
 
         then:
         readZipEntries(result.binaryPath) == ["bin/tool.bin": "bin content"]
@@ -203,10 +204,10 @@ class SelectPackagedFilesTest extends Specification {
                 "ccache-4.4.0/README.md": "docs",
         ])
         def packaging = new PackagingSpec(null, true, [], [])
-        def resolved = new ResolvedPackageBinary(zip, "com.example", "ccache", "4.4.0", "linux-x86_64", packaging)
+        def resolved = new ResolvedPackageBinary(zip, packaging)
 
         when:
-        def result = new SelectPackagedFiles().select(resolved)
+        def result = new SelectPackagedFiles().select(pack("ccache", "4.4.0"), resolved)
 
         then:
         readZipEntries(result.binaryPath) == [
@@ -219,10 +220,10 @@ class SelectPackagedFilesTest extends Specification {
         given:
         def zip = createZip(tempDir.resolve("tool.zip"), ["README.md": "docs"])
         def packaging = new PackagingSpec(null, false, ['.*\\.bin$'], [])
-        def resolved = new ResolvedPackageBinary(zip, "com.example", "tool", "1.0.0", "linux-x86_64", packaging)
+        def resolved = new ResolvedPackageBinary(zip, packaging)
 
         when:
-        new SelectPackagedFiles().select(resolved)
+        new SelectPackagedFiles().select(pack("tool", "1.0.0"), resolved)
 
         then:
         thrown(IllegalStateException)
@@ -234,10 +235,10 @@ class SelectPackagedFilesTest extends Specification {
         writeFile(dir.resolve("bin/tool.bin"), "bin content")
         writeFile(dir.resolve("bin/tool.exe"), "exe content")
         def packaging = new PackagingSpec(null, false, ['.*\\.bin$'], [])
-        def resolved = new ResolvedPackageBinary(dir, "com.example", "tool", "1.0.0", "linux-x86_64", packaging)
+        def resolved = new ResolvedPackageBinary(dir, packaging)
 
         when:
-        def result = new SelectPackagedFiles().select(resolved)
+        def result = new SelectPackagedFiles().select(pack("tool", "1.0.0"), resolved)
 
         then:
         !Files.isDirectory(result.binaryPath)

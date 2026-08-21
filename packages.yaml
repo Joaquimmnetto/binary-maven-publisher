@@ -86,7 +86,11 @@ packages:
     # from whatever files survive, without changing what the patterns themselves are matched against.
     packaging:
       single_binary_pattern: '.*/ccache'
-
+    #CLAUDE:
+      #This option (defaults to true) indicates if we want to create a 'fat' variant (named 'universal')
+      #containing all the binaries for all the declared architectures/oses.
+      #
+    fat_variant: true
     variant_binaries:
       - os: linux
         arch: x64

@@ -2,7 +2,6 @@ package com.github.joaquimmnetto.binarypublisher.pipeline
 
 import com.github.joaquimmnetto.binarypublisher.domain.BuiltJar
 import com.github.joaquimmnetto.binarypublisher.domain.PublishedClassifierJar
-import com.github.joaquimmnetto.binarypublisher.domain.VersionMetadata
 import spock.lang.Specification
 import spock.lang.TempDir
 
@@ -23,12 +22,12 @@ class PublishArtifactTest extends Specification {
     @TempDir
     Path metadataStaging
 
-    def "publishClassifierJarLocal installs only the classified jar"() {
+    def "publishVariantJarLocal installs only the classified jar"() {
         given:
         def builtJar = fakeBuiltJar("com.example", "mytool", "1.0.0", "linux-x86_64")
 
         when:
-        new PublishArtifact(localRepo).publishClassifierJarLocal(builtJar)
+        new PublishArtifact(localRepo).publishVariantJarLocal(builtJar)
 
         then:
         def installedDir = localRepo.resolve("com/example/mytool/1.0.0")
@@ -40,8 +39,8 @@ class PublishArtifactTest extends Specification {
         given:
         def builtJar = fakeBuiltJar("com.example", "mytool", "1.0.0", "linux-x86_64")
         def publish = new PublishArtifact(localRepo)
-        publish.publishClassifierJarLocal(builtJar)
-        def published = [new PublishedClassifierJar("com.example", "mytool", "1.0.0", "linux-x86_64", builtJar.jarPath)]
+        publish.publishVariantJarLocal(builtJar)
+        def published = [new PublishedClassifierJar("com.example", "mytool", "1.0.0", "linux-x86_64", builtJar.jarPath, builtJar.jarPath)]
         new FinalizeVersionPublication(metadataStaging, publish)
                 .finalizeVersion("com.example", "mytool", "1.0.0", published, ["linux-x86_64"] as Set)
 
@@ -65,7 +64,7 @@ class PublishArtifactTest extends Specification {
         versions.each { version ->
             pool.submit {
                 try {
-                    publishArtifact.publishClassifierJarLocal(
+                    publishArtifact.publishVariantJarLocal(
                             fakeBuiltJar("com.example", "stresstool", version, "linux-x86_64"))
                 } catch (Throwable t) {
                     failures << t

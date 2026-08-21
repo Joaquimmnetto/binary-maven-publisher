@@ -21,8 +21,8 @@ class GenerateGradleModuleMetadataSpec extends Specification {
         given:
         def jar = Files.write(workDir.resolve('tool.jar'), 'payload'.bytes)
         def published = [
-                new PublishedClassifierJar('com.example', 'mytool', '1.0.0', 'linux-x86_64', jar),
-                new PublishedClassifierJar('com.example', 'mytool', '1.0.0', 'linux-x86_64-musl', jar),
+                new PublishedClassifierJar('com.example', 'mytool', '1.0.0', 'linux-x86_64', jar, jar),
+                new PublishedClassifierJar('com.example', 'mytool', '1.0.0', 'linux-x86_64-musl', jar, jar),
         ]
 
         when:
