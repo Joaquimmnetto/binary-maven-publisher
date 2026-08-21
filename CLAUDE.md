@@ -64,7 +64,9 @@ Source is split into four packages under `com.github.joaquimmnetto.binarypublish
   the filesystem or network.
 
   `PackageDescription` (group, artifactId, version, an optional classifier) is the Maven identity of
-  one variant, kept as its own value rather than duplicated onto every stage's domain object. It's
+  one variant, kept as its own value rather than duplicated onto every stage's domain object.
+  `PackageDescription.UNIVERSAL_CLASSIFIER` (`"universal"`) is a reserved classifier constant for
+  the additive "universal variant" — see "Universal variant" below. It's
   computed once, from a `WorkItem`, via `WorkItem.getPackageDescription()` (`item.packageDescription`
   — `new PackageDescription(group, artifactId, version, variant.classifier())`), and threaded
   explicitly through every later stage call (`normalizeToZip(pack, resolved)`,
@@ -168,7 +170,13 @@ GitHub API problem doesn't block version discovery for every other package.
    sets `PackageDefinition.versionsFromGithub` and also leaves `versions` empty (deferred to stage 2).
    `github:` `token:` falls back to `GITHUB_TOKEN`, then `GH_TOKEN`, if blank in the YAML — the
    sibling `username:`/`GITHUB_USER` field is accepted (parsed nowhere, kept only for parity with
-   the sample file's shape) since GitHub's REST API authenticates with a bearer token alone.
+   the sample file's shape) since GitHub's REST API authenticates with a bearer token alone. A
+   package-level `universal_variant: true|false` (defaulting to `true` when absent — the only
+   boolean flag in this codebase that defaults to `true` rather than `false`, so its parsing can't
+   use a plain `?:` Elvis fallback without also coercing an explicit `false` back to `true`; it's
+   read with an explicit null check instead) sets `PackageDefinition.universalVariant`, threaded
+   through `withVersions(...)` like every other field. See stage 11 and "Universal variant" below
+   for what it does.
 
 2. **`ResolveGithubVersions.resolve(PackagesConfig) -> PackagesConfig`** — fills in `versions` for
    every package with `versionsFromGithub` set, by calling `GithubReleaseService.listReleaseVersions`
@@ -330,18 +338,64 @@ GitHub API problem doesn't block version discovery for every other package.
     `GenerateGradleModuleMetadata` reads size/sha512 off `.jar`):
     - **`GenerateAggregatorPom.generate(...)`** writes a `packaging=pom` aggregator with one
       OS-activated Maven profile per published classifier; each profile depends on the matching
-      classified jar. Classifier → OS/arch activation is parsed via `PlatformPublication`.
+      classified jar. Classifier → OS/arch activation is parsed via `PlatformPublication`, except
+      for `PackageDescription.UNIVERSAL_CLASSIFIER` (`"universal"`, see below), which gets a
+      manual-only profile (`activeByDefault = false`) built directly — `PlatformPublication.parse`
+      would throw on it, since it isn't a dash-separated `<os>-<arch>` classifier at all.
     - **`GenerateGradleModuleMetadata.generate(...)`** writes Gradle Module Metadata (`.module`) with
       per-platform `java-api` and `java-runtime` variants (native OS/arch attributes) pointing at
       the same classified jar files, so Gradle can resolve a classifier-free dependency on
-      `group:artifact:version`. Classifiers with a release suffix (e.g. `linux-x86_64-musl`) are
-      included in the aggregator POM but omitted from `.module` auto-selection (`autoSelectableOnHost`).
+      `group:artifact:version`. Classifiers with a release suffix (e.g. `linux-x86_64-musl`), and the
+      `universal` classifier, are included in the aggregator POM but omitted from `.module`
+      auto-selection (`autoSelectableOnHost`) — `universal` is filtered out before it ever reaches
+      `PlatformPublication.parse` (same reasoning as the aggregator POM), rather than being routed
+      through `autoSelectableOnHost()`.
     - **`PublishArtifact.publishVersionMetadataLocal(VersionMetadata)`** / `.publishVersionMetadata(...)`
       installs the aggregator pom (`type=pom`, no classifier) and the `.module` artifact (`type=module`)
       under the same `groupId:artifactId:version` directory as the classified jars.
     Staging for generated files lives under `stagingDir/version-metadata/` (see `PackagesPipeline`).
     **`RepublishVersionMetadata`** is a CLI shortcut for the same finalization path when jars already
     exist in a local repo (metadata-only refresh).
+
+### Universal variant (`PackagesPipeline.buildUniversalVariant`)
+
+When a package's `universal_variant` is `true` (the default), publishing that package additionally
+produces one extra classified jar per version — classifier `universal` (`PackageDescription
+.UNIVERSAL_CLASSIFIER`) — bundling every plain `<os>-<arch>` binary already published for that
+version (release-suffixed classifiers like `linux-x86_64-musl` are excluded: disambiguating between
+a plain and a release-suffixed build of the same os/arch at consumer install time would need libc
+detection this tool doesn't do). This is purely additive — the per-platform classifiers are
+published exactly as before — and the `universal` jar is resolvable only via an **explicit**
+classifier request (`<classifier>universal</classifier>` in Maven, `classifier = 'universal'` in
+Gradle), never auto-selected, since it isn't platform-specific.
+
+`PackagesPipeline.buildUniversalVariant` runs after the parallel per-variant wave, once per
+`group:artifactId:version`, right before `finalizeStage.finalizeVersion(...)` for that version — the
+same point `expectedByVersion`/`publishedByVersion` are already keyed at this exact granularity (see
+"Parallel processing" below). It needs no new fetch/normalize/select work: it reuses each already-
+published variant's `PublishedClassifierJar.artifact` (the `SelectPackagedFiles`-produced binary)
+directly, wrapping each back into a `ResolvedPackageBinary`. If it succeeds, the resulting
+`PublishedClassifierJar` (classifier `universal`) is appended into `publishedByVersion` before
+`finalizeVersion` runs, so the aggregator POM/`.module` generation above see it too. Like every other
+per-item step in this pipeline, a failure here is caught and logged rather than propagated — a
+broken universal build must never take down the per-platform jars or version finalization.
+
+`CreateWrapperProject.crateUniversalMavenProject(PackageDescription, Map<String, ResolvedPackageBinary>)`
+is the multi-resource counterpart to `crateMavenProject` — a deliberately separate method (not an
+overload) so the existing single-resource path and its template stay untouched. Each bundled
+classifier's resource is named after `new PackageDescription(group, artifactId, version,
+classifier).stagingName()` (the same naming convention single-variant jars already use), guaranteeing
+no collisions. Its entrypoint is generated from a **second** template,
+`app/src/main/resources/UniversalWrapperMain.java`, a fork of `BinaryWrapperMain.java` that keeps
+the exact same zip-vs-executable extraction logic but replaces the hardcoded
+`PACKAGED_RESOURCES[0]` with a `Map<String, String>` (classifier → resource name, substituted via
+`%%%PACKAGED_RESOURCES_MAP_ENTRIES%%%`) plus new runtime OS/arch detection — `detectedOs()`/
+`detectedArch()`, a Java port of `VariantBinary.normalizeOs`/`normalizeArch` (Groovy, build-time
+only). This is intentional, manually-synced duplication, the same convention already used for
+`WrapperClassName.java.txt`'s relationship to `BinaryWrapperMain.java` — `UniversalWrapperMain.java`
+runs standalone at consumer install time and has no way to depend on the Groovy build-time code, so
+if `normalizeOs`/`normalizeArch` ever gain new OS/arch aliases, check `detectedOs`/`detectedArch`
+too.
 
 ### Parallel processing (`PackagesPipeline.publishVariantJar`)
 
@@ -504,9 +558,10 @@ test.
 - `packages.yaml` is the same shape as `sample_files.yaml`, but every URL/repo in it was verified
   (as of the date it was last updated — see its own comments) to actually resolve: real Node.js/
   .NET SDK/Ruby/`python-build-standalone` download URLs plus a real public GitHub repo
-  (`ccache/ccache`) for the `github_release`/`from_github`/`versionConstraint` example. Runnable as-is
-  via `./gradlew run --args="--yaml packages.yaml --local-maven <path>"` — unlike `sample_files.yaml`,
-  which is illustrative only and not meant to be run directly.
+  (`ccache/ccache`) for the `github_release`/`from_github`/`versionConstraint` example — also the
+  only entry with `universal_variant` explicitly set (`true`, its own default, kept explicit here as
+  documentation). Runnable as-is via `./gradlew run --args="--yaml packages.yaml --local-maven
+  <path>"` — unlike `sample_files.yaml`, which is illustrative only and not meant to be run directly.
 - `Sample.groovy` (`app/src/main/groovy/com/github/joaquimmnetto/binarypublisher/Sample.groovy`, no
   subpackage) is scratch/WIP code referencing a `NodeJarResource` class that does not exist anywhere
   in the codebase. It compiles (Groovy resolves unknown symbols lazily) but would throw at runtime if

@@ -1,5 +1,6 @@
 package com.github.joaquimmnetto.binarypublisher.pipeline
 
+import com.github.joaquimmnetto.binarypublisher.domain.PackageDescription
 import com.github.joaquimmnetto.binarypublisher.domain.PlatformPublication
 import com.github.joaquimmnetto.binarypublisher.domain.PublishedClassifierJar
 import groovy.json.JsonSlurper
@@ -44,5 +45,22 @@ class GenerateGradleModuleMetadataSpec extends Specification {
         autoApi.attributes['org.gradle.dependency.bundling'] == 'external'
 
         !module.variants.any { it.name.contains('musl') }
+    }
+
+    def "excludes the universal classifier from module variants without throwing"() {
+        given:
+        def jar = Files.write(workDir.resolve('tool.jar'), 'payload'.bytes)
+        def published = [
+                new PublishedClassifierJar('com.example', 'mytool', '1.0.0', 'linux-x86_64', jar, jar),
+                new PublishedClassifierJar('com.example', 'mytool', '1.0.0', PackageDescription.UNIVERSAL_CLASSIFIER, jar, jar),
+        ]
+
+        when:
+        def modulePath = new GenerateGradleModuleMetadata().generate(published, outputDir)
+        def module = new JsonSlurper().parse(modulePath.toFile())
+
+        then:
+        module.variants.size() == 2
+        !module.variants.any { it.name.toString().toLowerCase().contains('universal') }
     }
 }

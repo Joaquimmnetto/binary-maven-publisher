@@ -39,8 +39,9 @@ class PackagesConfigFactory {
                     null
 
         PackagingSpec packaging = node?.packaging ? PackagingSpec.parse(node.packaging as Map) : null
+        boolean universalVariant = node?.universal_variant == null ? true : node.universal_variant as Boolean
         return new PackageDefinition(parts[0], parts[1], versions, variants, node?.github as String, versionsFromGithub,
-                versionConstraint, packaging)
+                versionConstraint, packaging, universalVariant)
     }
 
     private static List<String> parseVersions(Object versionsNode) {

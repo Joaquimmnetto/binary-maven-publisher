@@ -1,7 +1,10 @@
 package com.github.joaquimmnetto.binarypublisher.pipeline
 
+import com.github.joaquimmnetto.binarypublisher.domain.PackageDescription
 import com.github.joaquimmnetto.binarypublisher.domain.PackagesConfig
+import com.github.joaquimmnetto.binarypublisher.domain.PlatformPublication
 import com.github.joaquimmnetto.binarypublisher.domain.PublishedClassifierJar
+import com.github.joaquimmnetto.binarypublisher.domain.ResolvedPackageBinary
 import com.github.joaquimmnetto.binarypublisher.domain.VersionMetadata
 import com.github.joaquimmnetto.binarypublisher.domain.WorkItem
 import com.github.joaquimmnetto.binarypublisher.exceptions.PackageConversionException
@@ -65,12 +68,18 @@ class PackagesPipeline {
                 .toList()
         def expectedByVersion = workItems.groupBy { versionKey(it) }
                 .collectEntries { key, items -> [(key): items.collect { it.variant.classifier() } as Set] }
+        def universalVariantByPackage = filterResult.config.packages
+                .collectEntries { ["${it.group}:${it.artifactId}".toString(), it.universalVariant] }
         expectedByVersion.each { String versionKey, Set<String> expectedClassifiers ->
             def published = publishedByVersion.get(versionKey) ?: []
             if (published.isEmpty()) {
                 return
             }
             def first = published.first()
+            if (universalVariantByPackage["${first.group}:${first.artifactId}".toString()]) {
+                buildUniversalVariant(first.group, first.artifactId, first.version, published, versionKey, publishedByVersion)
+                published = publishedByVersion.get(versionKey)
+            }
             finalizeStage.finalizeVersion(first.group, first.artifactId, first.version, published, expectedClassifiers)
         }
 
@@ -117,6 +126,56 @@ class PackagesPipeline {
             return Optional.of(new PackageConversionException(item.packageDescription.fullName, e))
         }
         return Optional.empty()
+    }
+
+    /**
+     * Builds and publishes the additive {@code universal} classifier for one group:artifactId:
+     * version, bundling every already-packaged, plain {@code <os>-<arch>} binary published so far
+     * (release-suffixed classifiers like {@code -musl} are excluded — the installer can't reliably
+     * disambiguate them at runtime). Reuses each variant's already-selected artifact
+     * ({@link PublishedClassifierJar#artifact}) rather than re-fetching/re-normalizing anything.
+     * Failure here is caught and logged like any other per-item failure — it must never take down
+     * the per-platform jars or version finalization for the rest of this version.
+     */
+    private void buildUniversalVariant(String group, String artifactId, String version,
+                                       List<PublishedClassifierJar> published, String versionKey,
+                                       ConcurrentHashMap<String, List<PublishedClassifierJar>> publishedJars) {
+        def logger = Logger.withTag("${group}:${artifactId}:${version}")
+        try {
+            Map<String, ResolvedPackageBinary> resourcesByClassifier = published.findAll { jar ->
+                jar.classifier != PackageDescription.UNIVERSAL_CLASSIFIER && isPlainPlatformClassifier(jar.classifier)
+            }.collectEntries { jar -> [(jar.classifier): new ResolvedPackageBinary(jar.artifact)] }
+
+            if (resourcesByClassifier.isEmpty()) {
+                logger.info "Skipping universal variant: no plain <os>-<arch> classifier was published"
+                return
+            }
+
+            def pack = new PackageDescription(group, artifactId, version, PackageDescription.UNIVERSAL_CLASSIFIER)
+            logger.verbose "Starting create universal maven project stage (${resourcesByClassifier.keySet().sort()})"
+            def wrapperProject = projectStage.crateUniversalMavenProject(pack, resourcesByClassifier)
+            logger.verbose "Starting compile universal JAR"
+            def jar = compileStage.compile(wrapperProject)
+            logger.verbose "Starting publish universal variant jar to local maven"
+            publishStage.publishVariantJarLocal(jar)
+
+            publishedJars.compute(versionKey) { k, existing ->
+                (existing ?: []) + new PublishedClassifierJar(
+                        group, artifactId, version, PackageDescription.UNIVERSAL_CLASSIFIER,
+                        jar.jarPath, jar.jarPath)
+            }
+        } catch (Exception e) {
+            logger.error("Failed to build universal variant: ${e.class.simpleName}: ${e.message}")
+            e.printStackTrace()
+        }
+    }
+
+    private static boolean isPlainPlatformClassifier(String classifier) {
+        try {
+            return PlatformPublication.parse(classifier).releaseSuffix == null
+        } catch (IllegalArgumentException ignored) {
+            return false
+        }
     }
 
     private static String versionKey(WorkItem item) {

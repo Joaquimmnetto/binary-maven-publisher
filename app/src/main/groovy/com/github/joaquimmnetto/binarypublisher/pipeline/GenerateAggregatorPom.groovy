@@ -1,6 +1,8 @@
 package com.github.joaquimmnetto.binarypublisher.pipeline
 
+import com.github.joaquimmnetto.binarypublisher.domain.PackageDescription
 import com.github.joaquimmnetto.binarypublisher.domain.PlatformPublication
+import org.apache.maven.model.Activation
 import org.apache.maven.model.Dependency
 import org.apache.maven.model.Model
 import org.apache.maven.model.Profile
@@ -11,7 +13,11 @@ import java.nio.file.Path
 
 /**
  * Writes a version-level aggregator POM ({@code packaging=pom}) with one OS-activated profile per
- * published classifier, each depending on the matching classified jar.
+ * published classifier, each depending on the matching classified jar. The
+ * {@link PackageDescription#UNIVERSAL_CLASSIFIER} classifier, if published, gets a manual-only
+ * profile instead of going through {@link PlatformPublication} — it isn't platform-specific
+ * (parsing it as {@code <os>-<arch>} would throw) and is meant to be resolved only by an explicit
+ * classifier request, not auto-activated for any host.
  */
 class GenerateAggregatorPom {
 
@@ -26,10 +32,15 @@ class GenerateAggregatorPom {
         model.description = 'OS-activated profiles selecting the classified wrapper jar for this host'
 
         model.profiles = classifiers.sort().collect { classifier ->
-            def platform = PlatformPublication.parse(classifier)
             def profile = new Profile()
             profile.id = classifier
-            profile.activation = platform.mavenProfileActivation()
+            if (classifier == PackageDescription.UNIVERSAL_CLASSIFIER) {
+                def activation = new Activation()
+                activation.activeByDefault = false
+                profile.activation = activation
+            } else {
+                profile.activation = PlatformPublication.parse(classifier).mavenProfileActivation()
+            }
             def dep = new Dependency()
             dep.groupId = groupId
             dep.artifactId = artifactId

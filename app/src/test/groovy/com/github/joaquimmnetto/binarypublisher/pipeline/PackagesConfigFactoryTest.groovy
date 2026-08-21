@@ -382,6 +382,65 @@ packages:
         sources*.kind == [VariantRemoteSource.Kind.URL, VariantRemoteSource.Kind.GITHUB_RELEASE]
     }
 
+    def "defaults universalVariant to true when not declared"() {
+        given:
+        def yaml = Files.writeString(tempDir.resolve("packages.yaml"), '''
+packages:
+  com.example:mytool:
+    versions: ["1.0.0"]
+    variant_binaries:
+      - os: linux
+        arch: x64
+        url: https://example.org/mytool-%VERSION%.bin
+''')
+
+        when:
+        def config = PackagesConfigFactory.read(yaml)
+
+        then:
+        config.packages[0].universalVariant
+    }
+
+    def "parses an explicit universal_variant: false"() {
+        given:
+        def yaml = Files.writeString(tempDir.resolve("packages.yaml"), '''
+packages:
+  com.example:mytool:
+    versions: ["1.0.0"]
+    universal_variant: false
+    variant_binaries:
+      - os: linux
+        arch: x64
+        url: https://example.org/mytool-%VERSION%.bin
+''')
+
+        when:
+        def config = PackagesConfigFactory.read(yaml)
+
+        then:
+        !config.packages[0].universalVariant
+    }
+
+    def "parses an explicit universal_variant: true"() {
+        given:
+        def yaml = Files.writeString(tempDir.resolve("packages.yaml"), '''
+packages:
+  com.example:mytool:
+    versions: ["1.0.0"]
+    universal_variant: true
+    variant_binaries:
+      - os: linux
+        arch: x64
+        url: https://example.org/mytool-%VERSION%.bin
+''')
+
+        when:
+        def config = PackagesConfigFactory.read(yaml)
+
+        then:
+        config.packages[0].universalVariant
+    }
+
     def "has no github token when neither the yaml nor the environment declares one"() {
         given:
         def yaml = Files.writeString(tempDir.resolve("packages.yaml"), '''

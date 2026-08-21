@@ -73,6 +73,35 @@ class CreateWrapperProject {
                 stagingName)
     }
 
+    /**
+     * Scaffolds the additive {@code universal} variant: one resource per bundled classifier,
+     * named after that classifier's own {@link PackageDescription#stagingName()} so bundled
+     * resources never collide, and an entrypoint (from {@code UniversalWrapperMain.java}) that
+     * detects the host platform at consumer install time and installs the matching resource.
+     * {@code pack.classifier} must be {@link PackageDescription#UNIVERSAL_CLASSIFIER}.
+     */
+    WrapperMavenProject crateUniversalMavenProject(PackageDescription pack, Map<String, ResolvedPackageBinary> resourcesByClassifier) {
+        if (resourcesByClassifier.isEmpty()) {
+            throw new IllegalArgumentException("universal variant needs at least one bundled classifier")
+        }
+        def stagingName = pack.stagingName()
+        Path projectDir = stagingDir.resolve(stagingName)
+        TaggedLogger logger = Logger.withTag(pack)
+        logger.verbose "Scaffolding universal project at ${projectDir} bundling ${resourcesByClassifier.keySet().sort()}"
+
+        Map<String, String> resourceNameByClassifier = resourcesByClassifier.collectEntries { classifier, resolved ->
+            String resourceName = new PackageDescription(pack.group, pack.artifactId, pack.version, classifier).stagingName()
+            applyResource(resourceName, projectDir, resolved.binaryPath, logger)
+            [(classifier): resourceName]
+        }
+        Path pomPath = applyPom(projectDir, pack, logger)
+        applyUniversalEntrypoint(projectDir, stagingName, pack, resourceNameByClassifier, logger)
+
+        return new WrapperMavenProject(projectDir, pomPath,
+                pack.group, pack.artifactId, pack.version, pack.classifier,
+                stagingName)
+    }
+
     private static void applyResource(String resourceName, Path projectDir, Path resourcePath, TaggedLogger logger) {
         if (!Files.exists(resourcePath)) {
             throw new IllegalArgumentException("cannot bundle resource $resourceName: file does not exist")
@@ -130,6 +159,28 @@ class CreateWrapperProject {
                 .replaceAll("%%%PACKAGE_CLASSIFIER%%%", pack.classifier ?: "none")
                 .replaceAll("%%%PACKAGED_RESOURCES_STRARRAY%%%", "\"${stagingName}\"")
         logger.verbose "Generated wrapper class ${className} at ${entrypointJavaFile}"
+    }
+
+    private static void applyUniversalEntrypoint(Path projectDir, String stagingName, PackageDescription pack,
+                                                  Map<String, String> resourceNameByClassifier, TaggedLogger logger) {
+        String className = "${asClassName(stagingName)}JarInstaller"
+        String packageName = asPackageName("${pack.group}.${pack.artifactId}")
+        Path entrypointJavaFile = sourceMainDir(projectDir, packageName).resolve("${className}.java")
+        String mainTemplatedStr = CreateWrapperProject.classLoader.getResourceAsStream("UniversalWrapperMain.java").text
+        Files.createDirectories(entrypointJavaFile.parent)
+        entrypointJavaFile.toFile().createNewFile()
+        String mapEntries = resourceNameByClassifier.collect { classifier, resourceName ->
+            "        PACKAGED_RESOURCES.put(\"${classifier}\", \"${resourceName}\");"
+        }.join("\n")
+        entrypointJavaFile.text = mainTemplatedStr
+                .replaceAll("%%%CLASS_NAME%%%", className)
+                .replaceAll("%%%JAVA_PACKAGE_NAME%%%", packageName)
+                .replaceAll("%%%PACKAGE_GROUP%%%", pack.group)
+                .replaceAll("%%%PACKAGE_NAME%%%", stagingName)
+                .replaceAll("%%%PACKAGE_VERSION%%%", pack.version)
+                .replaceAll("%%%PACKAGE_CLASSIFIER%%%", pack.classifier)
+                .replace("%%%PACKAGED_RESOURCES_MAP_ENTRIES%%%", mapEntries)
+        logger.verbose "Generated universal wrapper class ${className} at ${entrypointJavaFile}"
     }
 
     private static Path resourcesDir(Path projectDir) {

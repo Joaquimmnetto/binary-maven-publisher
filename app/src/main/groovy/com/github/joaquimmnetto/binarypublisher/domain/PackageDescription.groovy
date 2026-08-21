@@ -8,6 +8,10 @@ package com.github.joaquimmnetto.binarypublisher.domain
  */
 class PackageDescription {
 
+    /** Reserved classifier for the additive "fat" variant bundling every plain {@code <os>-<arch>}
+     * binary of a package+version — see {@code PackagesPipeline}/{@code CreateWrapperProject}. */
+    static final String UNIVERSAL_CLASSIFIER = "universal"
+
     final String group
     final String artifactId
     final String version

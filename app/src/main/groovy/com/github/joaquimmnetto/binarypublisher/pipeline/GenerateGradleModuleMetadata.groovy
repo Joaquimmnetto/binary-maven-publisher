@@ -1,5 +1,6 @@
 package com.github.joaquimmnetto.binarypublisher.pipeline
 
+import com.github.joaquimmnetto.binarypublisher.domain.PackageDescription
 import com.github.joaquimmnetto.binarypublisher.domain.PlatformPublication
 import com.github.joaquimmnetto.binarypublisher.domain.PublishedClassifierJar
 import groovy.json.JsonOutput
@@ -11,6 +12,9 @@ import java.security.MessageDigest
 /**
  * Generates Gradle Module Metadata ({@code .module}) with {@code java-api} and {@code java-runtime}
  * variants per published classifier so both compile and runtime classpaths can resolve the same jar.
+ * The {@link PackageDescription#UNIVERSAL_CLASSIFIER} classifier, if published, is deliberately
+ * excluded here — it isn't platform-specific and is meant to be resolved only by an explicit
+ * classifier request, never via attribute-based variant auto-selection.
  */
 class GenerateGradleModuleMetadata {
 
@@ -23,7 +27,9 @@ class GenerateGradleModuleMetadata {
         String artifactId = first.artifactId
         String version = first.version
 
-        def variants = publishedJars.sort { it.classifier }.findAll { jar ->
+        def variants = publishedJars.sort { it.classifier }
+                .findAll { it.classifier != PackageDescription.UNIVERSAL_CLASSIFIER }
+                .findAll { jar ->
             PlatformPublication.parse(jar.classifier).autoSelectableOnHost()
         }.collectMany { jar ->
             def platform = PlatformPublication.parse(jar.classifier)

@@ -76,6 +76,46 @@ class CreateWrapperProjectTest extends Specification {
         thrown(IllegalArgumentException)
     }
 
+    def "scaffolds a universal variant bundling one resource per classifier"() {
+        given:
+        def linuxBinary = Files.write(sourceDir.resolve("mytool-linux"), "linux".bytes)
+        def windowsBinary = Files.write(sourceDir.resolve("mytool-windows"), "windows".bytes)
+        def pack = new PackageDescription("com.example", "mytool", "1.0.0", PackageDescription.UNIVERSAL_CLASSIFIER)
+        def resourcesByClassifier = [
+                "linux-x86_64"  : new ResolvedPackageBinary(linuxBinary),
+                "windows-x86_64": new ResolvedPackageBinary(windowsBinary),
+        ]
+
+        when:
+        def project = new CreateWrapperProject(stagingDir).crateUniversalMavenProject(pack, resourcesByClassifier)
+
+        then:
+        project.projectDir == stagingDir.resolve("mytool-universal-1.0.0")
+        project.classifier == PackageDescription.UNIVERSAL_CLASSIFIER
+
+        Files.exists(project.projectDir.resolve("src/main/resources/mytool-linux-x86_64-1.0.0"))
+        Files.exists(project.projectDir.resolve("src/main/resources/mytool-windows-x86_64-1.0.0"))
+
+        def generated = project.projectDir.resolve(
+                "src/main/java/com/example/mytool/MytoolUniversal100JarInstaller.java").text
+        generated.contains('PACKAGED_RESOURCES.put("linux-x86_64", "mytool-linux-x86_64-1.0.0");')
+        generated.contains('PACKAGED_RESOURCES.put("windows-x86_64", "mytool-windows-x86_64-1.0.0");')
+
+        // The pom still declares the plain (non-universal-suffixed) real Maven artifactId.
+        project.pomPath.text.contains("<artifactId>mytool</artifactId>")
+    }
+
+    def "fails fast when the universal variant has no bundled classifiers"() {
+        given:
+        def pack = new PackageDescription("com.example", "mytool", "1.0.0", PackageDescription.UNIVERSAL_CLASSIFIER)
+
+        when:
+        new CreateWrapperProject(stagingDir).crateUniversalMavenProject(pack, [:])
+
+        then:
+        thrown(IllegalArgumentException)
+    }
+
     def "asPackageName normalizes group and artifactId into a valid Java package"() {
         expect:
         CreateWrapperProject.asPackageName(input) == expected
