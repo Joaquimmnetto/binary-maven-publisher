@@ -141,8 +141,7 @@ read config → resolve GitHub versions → expand into work items
 
 Work items are processed in parallel. Source is organized by what each part of that pipeline needs:
 
-- **`cli`** — argument parsing and delegation (`Main`), plus `RepublishVersionMetadata` to rebuild
-  POM/`.module` for a version whose classified jars are already in a local repo.
+- **`cli`** — argument parsing and delegation (`Main`).
 - **`domain`** — plain data objects with no I/O: the config model (`PackagesConfig`,
   `PackageDefinition`, `VariantBinary`) and the shape passed between pipeline stages (`WorkItem`,
   `ResolvedPackageBinary`, `WrapperMavenProject`, `BuiltJar`, `PublishedClassifierJar`,
