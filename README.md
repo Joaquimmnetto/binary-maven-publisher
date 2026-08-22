@@ -41,10 +41,9 @@ dependency. In Gradle you can pin a platform explicitly or rely on the published
 
 ```groovy
 dependencies {
-    // explicit classifier
-    implementation "com.joaquimmnetto.binaries:nodejs:24.18.1:linux-x64"
-    // or classifier-free (Gradle picks the host platform variant from .module)
-    implementation "com.joaquimmnetto.binaries:nodejs:24.18.1"
+    implementation "com.joaquimmnetto.binaries:ccache:4.13.6:linux-x64"
+    //or
+    implementation "com.joaquimmnetto.binaries:ccache:4.13.6:universal"
 }
 ```
 
@@ -156,16 +155,9 @@ Work items are processed in parallel. Source is organized by what each part of t
   JDK's own compiler/jar tools — no Maven installation is ever invoked.
 - **`logging`** — a minimal, dependency-free logger (`Logger`) used throughout.
 
-See `CLAUDE.md` for a much more detailed breakdown of each stage, the design decisions behind them,
-and known limitations.
-
 ## Development
 
 - Build: `./gradlew build`
 - Run all tests: `./gradlew test`
 - Run a single test class: `./gradlew test --tests "com.github.joaquimmnetto.binarypublisher.cli.AppTest"`
-- Rebuild aggregator POM + `.module` for an already-published version (classified jars must exist):
-  `./gradlew republishVersionMetadata --args="<local-repo> <groupId> <artifactId> <version> <classifier> [more classifiers...]"`
 
-`CLAUDE.md` has full contributor-facing documentation, including the rationale behind the pipeline
-design and every stage's behavior.
