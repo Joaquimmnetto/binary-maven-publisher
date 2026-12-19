@@ -81,13 +81,78 @@ class GithubReleaseServiceTest extends Specification {
         }
 
         when:
-        new GithubReleaseService(baseUrl(server)).listReleaseVersions("com.example/tool", null)
+        new GithubReleaseService(baseUrl(server)).listReleaseVersions("com.example/tool", token)
 
         then:
         authHeaderSeen == null
 
         cleanup:
         server?.stop(0)
+
+        where:
+        token << [null, ""]
+    }
+
+    def "ignores null fields and non-object entries when listing release versions"() {
+        given:
+        def rawBody = '[{"tag_name":"v1.2.3","draft":null,"prerelease":null},' +
+                '{"tag_name":null,"draft":false,"prerelease":false},"not-an-object"]'
+        def server = fakeGithubApi { exchange, path ->
+            respondBytes(exchange, 200, rawBody.getBytes("UTF-8"))
+        }
+
+        when:
+        def versions = new GithubReleaseService(baseUrl(server))
+                .listReleaseVersions("octo-org/example-cli", null)
+
+        then:
+        versions == ["1.2.3"]
+
+        cleanup:
+        server?.stop(0)
+    }
+
+    def "fails fast when listReleaseVersions receives a JSON object instead of an array"() {
+        given:
+        def server = fakeGithubApi { exchange, path ->
+            respondBytes(exchange, 200, "{}".getBytes("UTF-8"))
+        }
+
+        when:
+        new GithubReleaseService(baseUrl(server)).listReleaseVersions("com.example/tool", null)
+
+        then:
+        thrown(IllegalStateException)
+
+        cleanup:
+        server?.stop(0)
+    }
+
+    def "fails fast on malformed or null-valued release payloads during asset lookup (#label)"() {
+        given:
+        def server = fakeGithubApi { exchange, path ->
+            respondBytes(exchange, 200, body.getBytes("UTF-8"))
+        }
+        def destination = downloadDir.resolve("tool")
+
+        when:
+        new GithubReleaseService(baseUrl(server)).downloadAsset(
+                "com.example/tool", new GithubAssetRef("v1.0.0", "tool-linux"), destination, null)
+
+        then:
+        thrown(IllegalStateException)
+        !Files.exists(destination)
+        !Files.exists(downloadDir.resolve("tool.part"))
+
+        cleanup:
+        server?.stop(0)
+
+        where:
+        label          | body
+        "non-object"   | '[]'
+        "null assets"  | '{"assets":null}'
+        "null name"    | '{"assets":[{"id":42,"name":null}]}'
+        "null id"      | '{"assets":[{"id":null,"name":"tool-linux"}]}'
     }
 
     def "fails fast when the release lookup for a tag returns a non-2xx/3xx status"() {

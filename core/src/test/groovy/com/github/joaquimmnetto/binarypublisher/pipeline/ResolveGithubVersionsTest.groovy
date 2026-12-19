@@ -20,7 +20,7 @@ class ResolveGithubVersionsTest extends Specification {
             }
         }
         def pkg = new PackageDefinition("com.example", "examplecli", [],
-                [new VariantBinary("linux", "x64", null, null, null, "v%VERSION%/examplecli-linux")],
+                [VariantBinary.fromGithubRelease("linux", "x64", null, "v%VERSION%/examplecli-linux")],
                 "octo-org/example-cli", true)
         def config = new PackagesConfig([pkg], "ghp_exampleToken")
 
@@ -43,7 +43,7 @@ class ResolveGithubVersionsTest extends Specification {
             }
         }
         def pkg = new PackageDefinition("com.example", "manualtool", ["1.0.0"],
-                [new VariantBinary("linux", "x64", null, null, null, "v%VERSION%/manualtool-linux")],
+                [VariantBinary.fromGithubRelease("linux", "x64", null, "v%VERSION%/manualtool-linux")],
                 "com.example/manualtool", false)
         def config = new PackagesConfig([pkg])
 
@@ -63,7 +63,7 @@ class ResolveGithubVersionsTest extends Specification {
             }
         }
         def pkg = new PackageDefinition("com.example", "examplecli", [],
-                [new VariantBinary("linux", "x64", null, null, null, "v%VERSION%/examplecli-linux")],
+                [VariantBinary.fromGithubRelease("linux", "x64", null, "v%VERSION%/examplecli-linux")],
                 null, true)
         def config = new PackagesConfig([pkg])
 
@@ -83,7 +83,7 @@ class ResolveGithubVersionsTest extends Specification {
             }
         }
         def pkg = new PackageDefinition("com.example", "examplecli", [],
-                [new VariantBinary("linux", "x64", null, null, null, "v%VERSION%/examplecli-linux")],
+                [VariantBinary.fromGithubRelease("linux", "x64", null, "v%VERSION%/examplecli-linux")],
                 "octo-org/example-cli", true)
         def config = new PackagesConfig([pkg])
 
@@ -107,10 +107,10 @@ class ResolveGithubVersionsTest extends Specification {
             }
         }
         def brokenPkg = new PackageDefinition("com.example", "brokentool", [],
-                [new VariantBinary("linux", "x64", null, null, null, "v%VERSION%/brokentool-linux")],
+                [VariantBinary.fromGithubRelease("linux", "x64", null, "v%VERSION%/brokentool-linux")],
                 "octo-org/broken", true)
         def workingPkg = new PackageDefinition("com.example", "workingtool", [],
-                [new VariantBinary("linux", "x64", null, null, null, "v%VERSION%/workingtool-linux")],
+                [VariantBinary.fromGithubRelease("linux", "x64", null, "v%VERSION%/workingtool-linux")],
                 "octo-org/working", true)
         def config = new PackagesConfig([brokenPkg, workingPkg])
 

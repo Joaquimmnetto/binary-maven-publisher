@@ -9,7 +9,7 @@ import spock.lang.Specification
 class FilterPackageVersionsTest extends Specification {
 
     private static VariantBinary variant() {
-        new VariantBinary("linux", "x64", null, null, null, "v%VERSION%/tool-linux")
+        VariantBinary.fromGithubRelease("linux", "x64", null, "v%VERSION%/tool-linux")
     }
 
     private static PackageDefinition pkg(List<String> versions, VersionConstraint constraint) {

@@ -36,6 +36,6 @@ final class CurrentPlatformYamlVariant {
             throw new AssumptionViolatedException("unsupported consumer-test platform os.arch=${osArch}")
         }
 
-        new VariantBinary(yamlOs, yamlArch, null, 'https://example.invalid/unused.bin')
+        VariantBinary.fromUrl(yamlOs, yamlArch, null, 'https://example.invalid/unused.bin')
     }
 }

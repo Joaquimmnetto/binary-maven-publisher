@@ -6,7 +6,7 @@ class PackagesConfigTest extends Specification {
 
     private static PackageDefinition pkg(String artifactId, List<String> versions = ["1.0.0"]) {
         new PackageDefinition("com.example", artifactId, versions, [
-                new VariantBinary("linux", "x64", null, "https://example.org/${artifactId}-%VERSION%-%OS%-%ARCH%.bin")
+                VariantBinary.fromUrl("linux", "x64", null, "https://example.org/${artifactId}-%VERSION%-%OS%-%ARCH%.bin")
         ])
     }
 

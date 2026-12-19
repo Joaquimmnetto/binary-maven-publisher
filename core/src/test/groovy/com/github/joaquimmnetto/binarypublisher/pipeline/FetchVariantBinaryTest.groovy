@@ -28,7 +28,7 @@ class FetchVariantBinaryTest extends Specification {
             }
         }
         def item = new WorkItem("com.example", "mytool", "1.0.0",
-                new VariantBinary("linux", "x64", null, null, binaryFile.toString()))
+                VariantBinary.fromPath("linux", "x64", null, binaryFile.toString()))
 
         when:
         def resolved = fetchResolved(stage(downloadDir, explodingDownloadService), item)
@@ -41,7 +41,7 @@ class FetchVariantBinaryTest extends Specification {
     def "returns empty for a local-path variant whose file does not exist when ignoring missing sources"() {
         given:
         def item = new WorkItem("com.example", "mytool", "1.0.0",
-                new VariantBinary("linux", "x64", null, null, sourceDir.resolve("missing").toString()))
+                VariantBinary.fromPath("linux", "x64", null, sourceDir.resolve("missing").toString()))
 
         when:
         def result = stage(downloadDir).fetch(item)
@@ -53,7 +53,7 @@ class FetchVariantBinaryTest extends Specification {
     def "throws when a local-path variant's file does not exist and missing sources are not ignored"() {
         given:
         def item = new WorkItem("com.example", "mytool", "1.0.0",
-                new VariantBinary("linux", "x64", null, null, sourceDir.resolve("missing").toString()))
+                VariantBinary.fromPath("linux", "x64", null, sourceDir.resolve("missing").toString()))
 
         when:
         stage(downloadDir, new BinaryDownloadService(), new GithubReleaseService(), false).fetch(item)
@@ -74,7 +74,7 @@ class FetchVariantBinaryTest extends Specification {
             }
         }
         def item = new WorkItem("com.example", "mytool", "1.0.0",
-                new VariantBinary("linux", "x64", null, "https://example.org/mytool.bin"))
+                VariantBinary.fromUrl("linux", "x64", null, "https://example.org/mytool.bin"))
 
         when:
         def resolved = fetchResolved(stage(downloadDir, fakeDownloadService), item)
@@ -91,9 +91,9 @@ class FetchVariantBinaryTest extends Specification {
         def windowsBinary = Files.write(sourceDir.resolve("nodejs-windows"), "windows binary".bytes)
         def items = [
                 new WorkItem("com.example", "nodejs", "1.0.0",
-                        new VariantBinary("linux", "x64", null, null, linuxBinary.toString())),
+                        VariantBinary.fromPath("linux", "x64", null, linuxBinary.toString())),
                 new WorkItem("com.example", "nodejs", "1.0.0",
-                        new VariantBinary("windows", "x64", null, null, windowsBinary.toString())),
+                        VariantBinary.fromPath("windows", "x64", null, windowsBinary.toString())),
         ]
         def fetchStage = stage(downloadDir)
 
@@ -122,7 +122,7 @@ class FetchVariantBinaryTest extends Specification {
             }
         }
         def item = new WorkItem("com.example", "examplecli", "2.0.11",
-                new VariantBinary("linux", "x64", "musl", null, null, "v%VERSION%/examplecli-x86_64-unknown-linux-musl"),
+                VariantBinary.fromGithubRelease("linux", "x64", "musl", "v%VERSION%/examplecli-x86_64-unknown-linux-musl"),
                 "octo-org/example-cli", "ghp_exampleToken")
 
         when:
@@ -143,7 +143,7 @@ class FetchVariantBinaryTest extends Specification {
     def "reuses an already-cached url download instead of downloading it again"() {
         given:
         def item = new WorkItem("com.example", "mytool", "1.0.0",
-                new VariantBinary("linux", "x64", null, "https://example.org/mytool.bin"))
+                VariantBinary.fromUrl("linux", "x64", null, "https://example.org/mytool.bin"))
         def cachedFile = downloadDir.resolve("mytool").resolve("1.0.0").resolve("linux-x86_64").resolve("mytool.bin")
         Files.createDirectories(cachedFile.parent)
         Files.write(cachedFile, "already cached".bytes)
@@ -165,7 +165,7 @@ class FetchVariantBinaryTest extends Specification {
     def "reuses an already-cached github_release download instead of downloading it again"() {
         given:
         def item = new WorkItem("com.example", "examplecli", "2.0.11",
-                new VariantBinary("linux", "x64", "musl", null, null, "v%VERSION%/examplecli-x86_64-unknown-linux-musl"),
+                VariantBinary.fromGithubRelease("linux", "x64", "musl", "v%VERSION%/examplecli-x86_64-unknown-linux-musl"),
                 "octo-org/example-cli", "ghp_exampleToken")
         def cachedFile = downloadDir.resolve("examplecli").resolve("2.0.11").resolve("linux-x86_64-musl")
                 .resolve("examplecli-x86_64-unknown-linux-musl")

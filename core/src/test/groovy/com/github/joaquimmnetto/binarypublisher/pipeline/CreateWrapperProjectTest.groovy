@@ -49,6 +49,21 @@ class CreateWrapperProjectTest extends Specification {
         !project.pomPath.text.contains("<artifactId>mytool-linux-x86_64</artifactId>")
     }
 
+    def "substitutes none for PACKAGE_CLASSIFIER when the classifier is empty"() {
+        given:
+        def binaryPath = Files.write(sourceDir.resolve("mytool"), "#!/bin/sh\necho hi\n".bytes)
+        def resolved = new ResolvedPackageBinary(binaryPath)
+        def pack = new PackageDescription("com.example", "mytool", "1.0.0", "")
+
+        when:
+        def project = new CreateWrapperProject(stagingDir).createMavenProject(pack, resolved)
+
+        then:
+        def generated = project.projectDir.resolve(
+                "src/main/java/com/example/mytool/MytoolJarInstaller.java").text
+        generated.contains('public static final String PACKAGE_CLASSIFIER = "none";')
+    }
+
     def "scaffolds a directory binary as a zipped resource"() {
         given:
         def toolDir = Files.createDirectories(sourceDir.resolve("mytooldir-dir"))
