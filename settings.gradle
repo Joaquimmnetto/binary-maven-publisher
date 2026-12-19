@@ -11,4 +11,4 @@ plugins {
 }
 
 rootProject.name = 'binary-maven-publiser'
-include('app')
+include('core', 'cli')
