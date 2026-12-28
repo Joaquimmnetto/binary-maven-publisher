@@ -40,10 +40,13 @@ packages:
         def config = PackagesConfigFactory.read(yamlFile)
 
         when:
-        def errors = new CliPublishRunner(stagingDir, downloadDir, localRepo).publishAll(config)
+        def result = new CliPublishRunner(stagingDir, downloadDir, localRepo).publishAll(config)
 
         then:
-        errors.isEmpty()
+        result.isSuccess()
+        result.errors().isEmpty()
+        result.value().size() == 1
+        result.value()[0].artifactId == "clitool"
         def installedDir = localRepo.resolve("com/example/clitool/1.0.0")
         Files.exists(installedDir.resolve("clitool-1.0.0-linux-x86_64.jar"))
         Files.exists(installedDir.resolve("clitool-1.0.0-universal.jar"))
@@ -67,10 +70,12 @@ packages:
         def config = PackagesConfigFactory.read(yamlFile)
 
         when:
-        def errors = new CliPublishRunner(stagingDir, downloadDir, localRepo).publishAll(config)
+        def result = new CliPublishRunner(stagingDir, downloadDir, localRepo).publishAll(config)
 
         then:
-        errors.isEmpty()
+        result.isSuccess()
+        result.errors().isEmpty()
+        result.value().size() == 1
         def installedDir = localRepo.resolve("com/example/musltool/1.0.0")
         Files.exists(installedDir.resolve("musltool-1.0.0-linux-x86_64-musl.jar"))
         Files.exists(installedDir.resolve("musltool-1.0.0.pom"))
@@ -113,11 +118,13 @@ packages:
         def runner = new CliPublishRunner(stagingDir, downloadDir, localRepo, null, null, flakyPublisher)
 
         when:
-        def errors = runner.publishAll(PackagesConfigFactory.read(yamlFile))
+        def result = runner.publishAll(PackagesConfigFactory.read(yamlFile))
 
         then:
-        errors.size() == 1
-        errors[0].packageName == "com.example:partialtool:1.0.0:windows-x86_64"
+        result.hasErrors()
+        result.value().isEmpty()
+        result.errors().size() == 1
+        result.errors()[0].packageName == "com.example:partialtool:1.0.0:windows-x86_64"
         !metadataPublished
         def installedDir = localRepo.resolve("com/example/partialtool/1.0.0")
         Files.exists(installedDir.resolve("partialtool-1.0.0-linux-x86_64.jar"))
@@ -146,11 +153,13 @@ packages:
         def runner = new CliPublishRunner(stagingDir, downloadDir, localRepo, null, null, failingMetadataPublisher)
 
         when:
-        def errors = runner.publishAll(PackagesConfigFactory.read(yamlFile))
+        def result = runner.publishAll(PackagesConfigFactory.read(yamlFile))
 
         then:
-        errors.size() == 1
-        errors[0].packageName == "com.example:metafailtool:1.0.0"
+        result.hasErrors()
+        result.value().isEmpty()
+        result.errors().size() == 1
+        result.errors()[0].packageName == "com.example:metafailtool:1.0.0"
         Files.exists(localRepo.resolve("com/example/metafailtool/1.0.0/metafailtool-1.0.0-linux-x86_64.jar"))
         !Files.exists(localRepo.resolve("com/example/metafailtool/1.0.0/metafailtool-1.0.0.pom"))
     }
@@ -187,10 +196,12 @@ packages:
         def runner = new CliPublishRunner(stagingDir, downloadDir, localRepo, null, null, failingPublisher)
 
         when:
-        def errors = runner.publishAll(PackagesConfigFactory.read(yamlFile))
+        def result = runner.publishAll(PackagesConfigFactory.read(yamlFile))
 
         then:
-        errors*.packageName as Set == [
+        result.hasErrors()
+        result.value().isEmpty()
+        result.errors()*.packageName as Set == [
                 "com.example:badbuild:1.0.0:linux-x86_64",
                 "com.example:badpublish:1.0.0:linux-x86_64",
         ] as Set

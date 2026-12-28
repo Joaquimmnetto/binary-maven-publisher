@@ -4,6 +4,7 @@ import com.github.joaquimmnetto.binarypublisher.domain.BuiltJar
 import com.github.joaquimmnetto.binarypublisher.domain.BuiltPackageVersion
 import com.github.joaquimmnetto.binarypublisher.domain.PackagesConfig
 import com.github.joaquimmnetto.binarypublisher.domain.PipelineResult
+import com.github.joaquimmnetto.binarypublisher.domain.Result
 import com.github.joaquimmnetto.binarypublisher.exceptions.PackageConversionException
 import com.github.joaquimmnetto.binarypublisher.logging.Logger
 import com.github.joaquimmnetto.binarypublisher.pipeline.PackagesPipeline
@@ -29,12 +30,14 @@ class CliPublishRunner {
         this.publishStage = publishStage ?: new PublishArtifact(localRepoOverride, this.logger)
     }
 
-    List<PackageConversionException> publishAll(PackagesConfig config) {
+    Result<List<BuiltPackageVersion>, PackageConversionException> publishAll(PackagesConfig config) {
         PipelineResult result = pipeline.buildAll(config)
+        List<BuiltPackageVersion> publishedVersions = []
         List<PackageConversionException> publishErrors = []
 
         for (BuiltPackageVersion version : result.versions) {
             boolean allJarsPublished = true
+            boolean metadataPublished = true
             for (BuiltJar jar : version.jars) {
                 try {
                     publishStage.publishVariantJarLocal(jar)
@@ -49,16 +52,21 @@ class CliPublishRunner {
                 try {
                     publishStage.publishVersionMetadataLocal(version.metadata.get())
                 } catch (Exception e) {
+                    metadataPublished = false
                     def tag = "${version.group}:${version.artifactId}:${version.version}"
                     logger.withTag(tag).error("Failed to publish version metadata: ${e.class.simpleName}: ${e.message}")
                     publishErrors.add(new PackageConversionException(tag, e))
                 }
             } else if (!allJarsPublished && version.metadata.present) {
+                metadataPublished = false
                 logger.withTag("${version.group}:${version.artifactId}:${version.version}")
                         .error("Skipping version metadata publish because one or more variant jars failed to publish")
             }
+            if (allJarsPublished && metadataPublished) {
+                publishedVersions.add(version)
+            }
         }
 
-        return result.errors + publishErrors
+        return Result.of(publishedVersions, result.errors + publishErrors)
     }
 }
