@@ -23,13 +23,10 @@ The repository provides two front ends over a shared pure-Java core:
 
 ## Requirements
 
-- **Runtime:** JDK 17+ (for `:cli` and consumers of `:core` / `:gradle-plugin`); Gradle 8.10+ or 9
-  for `:gradle-plugin`.
-- **Building from source:** JDK 21 toolchain for `:core` and `:gradle-plugin` (auto-provisioned via
-  Gradle's Foojay toolchain resolver, compiled to Java 17 bytecode via `options.release = 17`) and
-  JDK 17 toolchain for `:cli`.
-- **Network access** when downloading binaries, querying the GitHub API, or deploying to a remote
-  Maven repository.
+- JDK 17+
+- Gradle 8.10+ or Gradle 9 (when using the Gradle plugin)
+- Network access when downloading binaries, querying the GitHub API, or deploying to a remote
+  Maven repository
 
 No local Maven installation is required — publishing uses the Maven Resolver (Aether) libraries and
 the JDK's own compiler/jar tools directly.
@@ -316,14 +313,3 @@ config (YAML in :cli / DSL snapshot in :gradle-plugin)
   - `gradle.dsl` — `BinaryPublisherExtension`, `BinaryPackageSpec`, `BinaryVariantSpec`,
     `BinaryPackagingSpec`, `BinaryConfigSnapshot`.
   - `gradle.tasks` — `BuildBinaryPackagesTask`, `PublishBinaryPackagesTask`, `BuildManifest`.
-
-## Development
-
-- Full build & verification (all modules + Java 17 bytecode checks + `validatePlugins`):
-  `./gradlew build`
-- Module checks:
-  - `./gradlew :core:check`
-  - `./gradlew :cli:test`
-  - `./gradlew :gradle-plugin:check`
-- Single test class:
-  `./gradlew :gradle-plugin:test --tests "com.github.joaquimmnetto.binarypublisher.gradle.BinaryPublisherFunctionalSpec"`
