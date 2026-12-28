@@ -1,0 +1,70 @@
+name: CI - CLI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'cli/**'
+      - 'core/**'
+      - 'settings.gradle'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - '.github/workflows/ci-cli.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'cli/**'
+      - 'core/**'
+      - 'settings.gradle'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - '.github/workflows/ci-cli.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  checks: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: CLI & Consumer Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17 (:cli toolchain)
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up JDK 21 (Gradle daemon & :core toolchain)
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Run :cli:check
+        run: ./gradlew :cli:check --stacktrace
+
+      - name: Publish CLI test results
+        uses: dorny/test-reporter@v3
+        if: success() || failure()
+        with:
+          name: CLI Test Results
+          path: cli/build/test-results/test/TEST-*.xml
+          reporter: java-junit
+          fail-on-error: true
+          fail-on-empty: false
