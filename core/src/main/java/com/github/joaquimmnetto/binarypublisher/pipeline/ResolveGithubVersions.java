@@ -2,8 +2,9 @@ package com.github.joaquimmnetto.binarypublisher.pipeline;
 
 import com.github.joaquimmnetto.binarypublisher.domain.PackageDefinition;
 import com.github.joaquimmnetto.binarypublisher.domain.PackagesConfig;
+import com.github.joaquimmnetto.binarypublisher.domain.Result;
+import com.github.joaquimmnetto.binarypublisher.exceptions.PackageConversionException;
 import com.github.joaquimmnetto.binarypublisher.logging.Logger;
-import com.github.joaquimmnetto.binarypublisher.logging.TaggedLogger;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,18 +31,26 @@ public class ResolveGithubVersions {
         this.logger = logger != null ? logger : new Logger();
     }
 
-    public PackagesConfig resolve(PackagesConfig config) {
-        List<PackageDefinition> packages = new ArrayList<>(config.packages().size());
-        for (PackageDefinition pkg : config.packages()) {
-            packages.add(resolvePackage(pkg, config.githubToken()));
+    public Result<PackagesConfig, PackageConversionException> resolve(PackagesConfig config) {
+        var packages = new ArrayList<PackageDefinition>(config.packages().size());
+        var errors = new ArrayList<PackageConversionException>();
+        for (var pkg : config.packages()) {
+            packages.add(resolvePackage(pkg, config.githubToken(), errors));
         }
-        return new PackagesConfig(packages, config.githubToken());
+        return Result.of(new PackagesConfig(packages, config.githubToken()), errors);
     }
 
-    private PackageDefinition resolvePackage(PackageDefinition pkg, String githubToken) {
-        TaggedLogger log = logger.withTag(pkg.group() + ":" + pkg.artifactId());
+    private PackageDefinition resolvePackage(PackageDefinition pkg, String githubToken,
+                                             List<PackageConversionException> errors) {
+        var tag = pkg.group() + ":" + pkg.artifactId();
+        var log = logger.withTag(tag);
         if (!pkg.versionsFromGithub()) {
             log.verbose("Using explicit versions: " + pkg.versions());
+            return pkg;
+        }
+        if (!pkg.versions().isEmpty()) {
+            log.info("Warning: both explicit versions and versionsFromGithub are set; using explicit versions: "
+                    + pkg.versions());
             return pkg;
         }
         if (pkg.githubRepo() == null || pkg.githubRepo().isEmpty()) {
@@ -49,13 +58,14 @@ public class ResolveGithubVersions {
             return pkg;
         }
         try {
-            List<String> versions = releaseService.listReleaseVersions(pkg.githubRepo(), githubToken);
+            var versions = releaseService.listReleaseVersions(pkg.githubRepo(), githubToken);
             log.info("Discovered " + versions.size() + " version(s) from GitHub releases for " + pkg.githubRepo());
             log.verbose("Discovered versions: " + versions);
             return pkg.withVersions(versions);
         } catch (Exception e) {
             log.error("Failed to discover versions from " + pkg.githubRepo() + ": "
                     + e.getClass().getSimpleName() + ": " + e.getMessage());
+            errors.add(new PackageConversionException(tag, e));
             return pkg;
         }
     }

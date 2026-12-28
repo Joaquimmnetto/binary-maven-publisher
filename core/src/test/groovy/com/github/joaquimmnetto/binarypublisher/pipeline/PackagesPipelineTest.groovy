@@ -317,6 +317,8 @@ class PackagesPipelineTest extends Specification {
         then:
         noExceptionThrown()
         result.versions*.artifactId == ['workingtool']
+        result.errors.size() == 1
+        result.errors[0].packageName == 'com.example:brokengithubtool'
     }
 
     def "narrows GitHub-discovered versions to a versionConstraint range, building only the versions in range"() {

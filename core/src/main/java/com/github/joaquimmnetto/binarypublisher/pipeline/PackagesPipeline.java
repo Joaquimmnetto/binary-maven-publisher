@@ -8,6 +8,7 @@ import com.github.joaquimmnetto.binarypublisher.domain.PackagesConfig;
 import com.github.joaquimmnetto.binarypublisher.domain.PipelineResult;
 import com.github.joaquimmnetto.binarypublisher.domain.PlatformPublication;
 import com.github.joaquimmnetto.binarypublisher.domain.ResolvedPackageBinary;
+import com.github.joaquimmnetto.binarypublisher.domain.Result;
 import com.github.joaquimmnetto.binarypublisher.domain.VersionMetadata;
 import com.github.joaquimmnetto.binarypublisher.domain.WorkItem;
 import com.github.joaquimmnetto.binarypublisher.domain.WrapperMavenProject;
@@ -92,9 +93,9 @@ public class PackagesPipeline {
     }
 
     public PipelineResult buildAll(PackagesConfig config) {
-        PackagesConfig resolvedConfig = resolveGithubVersionsStage.resolve(config);
-        FilterPackageVersions.Result filterResult = versionConstraintStage.filter(resolvedConfig);
-        List<WorkItem> workItems = packageVariantsStage.expand(filterResult.config());
+        Result<PackagesConfig, PackageConversionException> resolveResult = resolveGithubVersionsStage.resolve(config);
+        var filterResult = versionConstraintStage.filter(resolveResult.value());
+        var workItems = packageVariantsStage.expand(filterResult.config());
         logger.verbose("Expanded " + workItems.size() + " work item(s)");
 
         ConcurrentHashMap<String, List<BuiltJar>> builtByVersion = new ConcurrentHashMap<>();
@@ -140,7 +141,8 @@ public class PackagesPipeline {
                     List.copyOf(built), metadata));
         }
 
-        List<PackageConversionException> allErrors = new ArrayList<>(filterResult.errors());
+        var allErrors = new ArrayList<PackageConversionException>(resolveResult.errors());
+        allErrors.addAll(filterResult.errors());
         for (Optional<PackageConversionException> error : variantErrors) {
             error.ifPresent(allErrors::add);
         }

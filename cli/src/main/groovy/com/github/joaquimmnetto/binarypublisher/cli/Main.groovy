@@ -65,15 +65,15 @@ class Main {
         def toPublish = lastConfig
         while (true) {
             def runner = new CliPublishRunner(Paths.get("testprojects"), cacheDir, localRepoOverride, logger)
-            def errors = runner.publishAll(toPublish)
-            if (errors.size() > 0) {
+            def result = runner.publishAll(toPublish)
+            if (result.hasErrors()) {
                 logger.error("Some packages have failed")
-                errors.forEach {
+                result.errors().forEach {
                     logger.withTag(it.packageName).error(it.message)
                 }
             }
             if (!isDaemonMode) {
-                return errors.isEmpty() ? 0 : 1
+                return result.isSuccess() ? 0 : 1
             } else {
                 logger.info("Waiting for changes in $yamlFile...")
                 def newConfig = watchForNewConfig(yamlFile, logger)
