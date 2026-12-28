@@ -1,0 +1,31 @@
+plugins {
+    id 'groovy'
+    id 'java-library'
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation "org.apache.groovy:groovy:${libs.versions.groovy.all.get()}"
+    implementation "org.apache.groovy:groovy-json:${libs.versions.groovy.all.get()}"
+    implementation "org.apache.groovy:groovy-nio:${libs.versions.groovy.all.get()}"
+    api 'org.apache.maven:maven-model:3.9.16'
+    implementation 'org.apache.commons:commons-compress:1.28.0'
+    implementation 'org.tukaani:xz:1.12'
+    implementation 'org.semver4j:semver4j:6.0.0'
+
+    testImplementation libs.spock.core
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+}
+
+test {
+    useJUnitPlatform()
+}

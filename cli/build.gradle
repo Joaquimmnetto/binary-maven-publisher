@@ -1,0 +1,44 @@
+plugins {
+    id 'groovy'
+    id 'application'
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation project(':core')
+    implementation libs.groovy.all
+    implementation 'org.yaml:snakeyaml:2.4'
+    implementation 'org.apache.maven:maven-resolver-provider:3.9.16'
+    implementation 'org.apache.maven.resolver:maven-resolver-api:1.9.27'
+    implementation 'org.apache.maven.resolver:maven-resolver-util:1.9.27'
+    implementation 'org.apache.maven.resolver:maven-resolver-supplier:1.9.27'
+
+    testImplementation libs.spock.core
+    testImplementation libs.junit
+    testImplementation gradleTestKit()
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+}
+
+application {
+    mainClass = 'com.github.joaquimmnetto.binarypublisher.cli.Main'
+}
+
+tasks.register('republishVersionMetadata', JavaExec) {
+    group = 'publishing'
+    description = 'Rebuild .pom and .module for an already-published version (classified jars must exist).'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'com.github.joaquimmnetto.binarypublisher.cli.RepublishVersionMetadata'
+}
+
+test {
+    useJUnitPlatform()
+}
