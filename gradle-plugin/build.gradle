@@ -7,9 +7,19 @@ repositories {
     mavenCentral()
 }
 
+configurations {
+    bundleCore {
+        canBeConsumed = false
+        canBeResolved = true
+        transitive = false
+    }
+    compileOnly.extendsFrom(bundleCore)
+    testImplementation.extendsFrom(bundleCore)
+}
+
 dependencies {
-    implementation project(':core')
-    implementation 'com.google.code.gson:gson:2.13.1'
+    bundleCore project(':core')
+    implementation libs.bundles.core.deps
     implementation 'org.apache.maven:maven-resolver-provider:3.9.16'
     implementation 'org.apache.maven.resolver:maven-resolver-api:1.9.27'
     implementation 'org.apache.maven.resolver:maven-resolver-util:1.9.27'
@@ -42,6 +52,20 @@ gradlePlugin {
             implementationClass = 'com.github.joaquimmnetto.binarypublisher.gradle.BinaryPublisherPlugin'
         }
     }
+}
+
+def archiveOps = services.get(org.gradle.api.file.ArchiveOperations)
+tasks.named('jar', Jar) {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from(configurations.bundleCore.elements.map { files ->
+        files.collect { archiveOps.zipTree(it.asFile) }
+    }) {
+        exclude 'META-INF/**'
+    }
+}
+
+tasks.named('pluginUnderTestMetadata', PluginUnderTestMetadata) {
+    pluginClasspath.setFrom(tasks.named('jar'), configurations.runtimeClasspath)
 }
 
 def verifyJava17Bytecode = tasks.register('verifyJava17Bytecode') {

@@ -2,13 +2,26 @@
 # https://docs.gradle.org/current/userguide/version_catalogs.html#sec::toml-dependencies-format
 
 [versions]
+commons-compress = "1.28.0"
 groovy-all = "4.0.32"
+gson = "2.13.1"
 guava = "33.5.0-jre"
 junit = "4.13.2"
+maven-model = "3.9.16"
+semver4j = "6.0.0"
 spock-core = "2.4-groovy-4.0"
+xz = "1.12"
 
 [libraries]
+commons-compress = { module = "org.apache.commons:commons-compress", version.ref = "commons-compress" }
 groovy-all = { module = "org.apache.groovy:groovy-all", version.ref = "groovy-all" }
+gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 guava = { module = "com.google.guava:guava", version.ref = "guava" }
 junit = { module = "junit:junit", version.ref = "junit" }
+maven-model = { module = "org.apache.maven:maven-model", version.ref = "maven-model" }
+semver4j = { module = "org.semver4j:semver4j", version.ref = "semver4j" }
 spock-core = { module = "org.spockframework:spock-core", version.ref = "spock-core" }
+xz = { module = "org.tukaani:xz", version.ref = "xz" }
+
+[bundles]
+core-deps = ["maven-model", "gson", "commons-compress", "xz", "semver4j"]
