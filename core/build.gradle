@@ -8,11 +8,11 @@ repositories {
 }
 
 dependencies {
-    api 'org.apache.maven:maven-model:3.9.16'
-    implementation 'com.google.code.gson:gson:2.13.1'
-    implementation 'org.apache.commons:commons-compress:1.28.0'
-    implementation 'org.tukaani:xz:1.12'
-    implementation 'org.semver4j:semver4j:6.0.0'
+    api libs.maven.model
+    implementation libs.gson
+    implementation libs.commons.compress
+    implementation libs.xz
+    implementation libs.semver4j
 
     testImplementation "org.apache.groovy:groovy:${libs.versions.groovy.all.get()}"
     testImplementation "org.apache.groovy:groovy-json:${libs.versions.groovy.all.get()}"

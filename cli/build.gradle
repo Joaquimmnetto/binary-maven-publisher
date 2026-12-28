@@ -1,6 +1,7 @@
 plugins {
     id 'groovy'
     id 'application'
+    id 'com.gradleup.shadow' version '9.6.1'
 }
 
 repositories {
@@ -9,13 +10,16 @@ repositories {
 
 dependencies {
     implementation project(':core')
-    implementation libs.groovy.all
+    implementation "org.apache.groovy:groovy:${libs.versions.groovy.all.get()}"
+    implementation "org.apache.groovy:groovy-xml:${libs.versions.groovy.all.get()}"
+    implementation "org.apache.groovy:groovy-nio:${libs.versions.groovy.all.get()}"
     implementation 'org.yaml:snakeyaml:2.4'
     implementation 'org.apache.maven:maven-resolver-provider:3.9.16'
     implementation 'org.apache.maven.resolver:maven-resolver-api:1.9.27'
     implementation 'org.apache.maven.resolver:maven-resolver-util:1.9.27'
     implementation 'org.apache.maven.resolver:maven-resolver-supplier:1.9.27'
 
+    testImplementation "org.apache.groovy:groovy-json:${libs.versions.groovy.all.get()}"
     testImplementation libs.spock.core
     testImplementation libs.junit
     testImplementation gradleTestKit()
@@ -30,6 +34,14 @@ java {
 
 application {
     mainClass = 'com.github.joaquimmnetto.binarypublisher.cli.Main'
+}
+
+tasks.named('shadowJar', com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar) {
+    filesMatching(['META-INF/services/**', 'META-INF/groovy/**']) {
+        duplicatesStrategy = DuplicatesStrategy.INCLUDE
+    }
+    mergeServiceFiles()
+    mergeGroovyExtensionModules()
 }
 
 tasks.register('republishVersionMetadata', JavaExec) {
