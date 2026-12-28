@@ -42,7 +42,7 @@ lifecycle tasks** — it does not apply `maven-publish` automatically and never 
 `MavenArtifactRepository` entries from `publishing.repositories` and registers a standalone
 `publishBinaryPackagesTo<Repository>Repository` task for each one.
 
-### Groovy DSL (`build.gradle`)
+### GitHub releases & `publishing.repositories`
 
 ```groovy
 plugins {
@@ -105,46 +105,46 @@ binaryPublisher {
 }
 ```
 
-### Kotlin DSL (`build.gradle.kts`)
+### Direct URLs & archive filtering
 
-```kotlin
+```groovy
 plugins {
-    `maven-publish`
-    id("com.github.joaquimmnetto.binary-publisher")
+    id 'maven-publish'
+    id 'com.github.joaquimmnetto.binary-publisher'
 }
 
-group = "com.example.binaries"
+group = 'com.example.binaries'
 
 publishing {
     repositories {
         maven {
-            name = "staging"
-            url = uri(layout.buildDirectory.dir("staging-repo"))
+            name = 'staging'
+            url = uri(layout.buildDirectory.dir('staging-repo'))
         }
     }
 }
 
 binaryPublisher {
-    targetRepository.set("staging")
+    targetRepository = 'staging'
 
     packages {
-        create("mytool") {
-            versions.set(listOf("1.2.0", "1.3.0"))
+        mytool {
+            versions = ['1.2.0', '1.3.0']
             packaging {
-                ignoreBaseDir.set(true)
-                excludePatterns.set(listOf(".*/docs/.*"))
+                ignoreBaseDir = true
+                excludePatterns = ['.*/docs/.*']
             }
             variant {
-                os.set("linux")
-                arch.set("x64")
-                url("https://downloads.example.com/mytool-%VERSION%-linux-x86_64.tar.gz")
+                os = 'linux'
+                arch = 'x64'
+                url 'https://downloads.example.com/mytool-%VERSION%-linux-x86_64.tar.gz'
             }
             variant {
-                os.set("osx")
-                arch.set("arm64")
-                url("https://downloads.example.com/mytool-%VERSION%-darwin-arm64.zip")
+                os = 'osx'
+                arch = 'arm64'
+                url 'https://downloads.example.com/mytool-%VERSION%-darwin-arm64.zip'
                 packaging {
-                    singleBinaryPattern.set(".*/bin/mytool$")
+                    singleBinaryPattern = '.*/bin/mytool$'
                 }
             }
         }
