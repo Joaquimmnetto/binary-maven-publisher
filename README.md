@@ -194,6 +194,10 @@ binaryPublisher {
 
 ```bash
 ./gradlew :cli:run --args="--yaml packages.yaml --local-maven /tmp/my-local-repo"
+
+# Or build and run the standalone fat JAR directly:
+./gradlew :cli:shadowJar
+java -jar cli/build/libs/cli-all.jar --yaml packages.yaml --local-maven /tmp/my-local-repo
 ```
 
 `packages.yaml` (checked into this repo) is a real, ready-to-run config covering Node.js, Python,

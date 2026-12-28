@@ -21,9 +21,9 @@ Multi-module Gradle project (`settings.gradle`: `include('core', 'cli', 'gradle-
   compile/runtime dependencies; Spock tests live in `testImplementation`. Publishing-free and
   YAML-free.
 - **`:cli`** — Groovy CLI front end (JDK 17 toolchain) owning SnakeYAML parsing, CLI flags
-  (including `--daemon-mode`), and Maven Resolver (Aether) publishing. Bundles `:core` directly
-  into its JAR via the internal `bundleCore` configuration + `libs.bundles.core.deps` so the CLI
-  distribution has no external dependency on a published `:core` artifact.
+  (including `--daemon-mode`), and Maven Resolver (Aether) publishing. Uses `com.gradleup.shadow`
+  (`:cli:shadowJar`) to package `:core` and all runtime dependencies into a standalone executable
+  fat JAR (`cli/build/libs/cli-all.jar`).
 - **`:gradle-plugin`** — pure Java Gradle plugin (`com.github.joaquimmnetto.binary-publisher`, JDK
   21 toolchain compiling to **Java 17 bytecode** via `options.release = 17`, verified by
   `verifyJava17Bytecode`). Zero Groovy in main sources or runtime dependencies so a single plugin

@@ -1,25 +1,15 @@
 plugins {
     id 'groovy'
     id 'application'
+    id 'com.gradleup.shadow' version '9.6.1'
 }
 
 repositories {
     mavenCentral()
 }
 
-configurations {
-    bundleCore {
-        canBeConsumed = false
-        canBeResolved = true
-        transitive = false
-    }
-    compileOnly.extendsFrom(bundleCore)
-    testImplementation.extendsFrom(bundleCore)
-}
-
 dependencies {
-    bundleCore project(':core')
-    implementation libs.bundles.core.deps
+    implementation project(':core')
     implementation libs.groovy.all
     implementation 'org.yaml:snakeyaml:2.4'
     implementation 'org.apache.maven:maven-resolver-provider:3.9.16'
@@ -43,24 +33,18 @@ application {
     mainClass = 'com.github.joaquimmnetto.binarypublisher.cli.Main'
 }
 
-def archiveOps = services.get(org.gradle.api.file.ArchiveOperations)
-tasks.named('jar', Jar) {
-    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-    from(configurations.bundleCore.elements.map { files ->
-        files.collect { archiveOps.zipTree(it.asFile) }
-    }) {
-        exclude 'META-INF/**'
+tasks.named('shadowJar', com.github.jengelman.gradle.plugins.shadow.tasks.ShadowJar) {
+    filesMatching(['META-INF/services/**', 'META-INF/groovy/**', 'META-INF/*.kotlin_module']) {
+        duplicatesStrategy = DuplicatesStrategy.INCLUDE
     }
-}
-
-tasks.named('run', JavaExec) {
-    classpath = files(tasks.named('jar'), configurations.runtimeClasspath)
+    mergeServiceFiles()
+    mergeGroovyExtensionModules()
 }
 
 tasks.register('republishVersionMetadata', JavaExec) {
     group = 'publishing'
     description = 'Rebuild .pom and .module for an already-published version (classified jars must exist).'
-    classpath = files(tasks.named('jar'), configurations.runtimeClasspath)
+    classpath = sourceSets.main.runtimeClasspath
     mainClass = 'com.github.joaquimmnetto.binarypublisher.cli.RepublishVersionMetadata'
 }
 
