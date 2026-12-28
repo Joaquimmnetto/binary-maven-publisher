@@ -71,4 +71,32 @@ class PlatformPublicationSpec extends Specification {
         'osx-aarch_64'   | 'aarch64'
         'linux-aarch_64' | 'aarch64'
     }
+
+    @Unroll
+    def "parse rejects invalid classifier #classifier"(String classifier) {
+        when:
+        PlatformPublication.parse(classifier)
+
+        then:
+        thrown(IllegalArgumentException)
+
+        where:
+        classifier << [null, '', '   ', 'linux', 'linux-', '-x86_64']
+    }
+
+    @Unroll
+    def "compact constructor rejects blank components (#classifier, #osPrefix, #archSegment)"(
+            String classifier, String osPrefix, String archSegment) {
+        when:
+        new PlatformPublication(classifier, osPrefix, archSegment, null)
+
+        then:
+        thrown(IllegalArgumentException)
+
+        where:
+        classifier     | osPrefix | archSegment
+        '   '          | 'linux'  | 'x86_64'
+        'linux-x86_64' | '   '    | 'x86_64'
+        'linux-x86_64' | 'linux'  | '   '
+    }
 }

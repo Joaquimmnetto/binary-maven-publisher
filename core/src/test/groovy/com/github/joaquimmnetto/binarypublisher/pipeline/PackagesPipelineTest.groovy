@@ -35,7 +35,7 @@ class PackagesPipelineTest extends Specification {
         given:
         def config = new PackagesConfig([
                 new PackageDefinition('com.example', 'mytool', ['1.0.0'], [
-                        new VariantBinary('linux', 'x64', null, 'https://example.org/mytool-%VERSION%-%OS%-%ARCH%.bin')
+                        VariantBinary.fromUrl('linux', 'x64', null, 'https://example.org/mytool-%VERSION%-%OS%-%ARCH%.bin')
                 ])
         ])
         def fakeDownloadService = new BinaryDownloadService() {
@@ -85,8 +85,8 @@ class PackagesPipelineTest extends Specification {
         def windowsBinary = Files.write(sourceDir.resolve('multitool-windows'), 'windows'.bytes)
         def config = new PackagesConfig([
                 new PackageDefinition('com.example', 'multitool', ['1.0.0'], [
-                        new VariantBinary('linux', 'x64', null, null, linuxBinary.toString()),
-                        new VariantBinary('windows', 'x64', null, null, windowsBinary.toString()),
+                        VariantBinary.fromPath('linux', 'x64', null, linuxBinary.toString()),
+                        VariantBinary.fromPath('windows', 'x64', null, windowsBinary.toString()),
                 ], null, false, null, null, false)
         ])
 
@@ -108,7 +108,7 @@ class PackagesPipelineTest extends Specification {
         def tarGz = createTarGz(sourceDir.resolve('mytool.tar.gz'), ['bin/mytool': 'tar.gz payload'.bytes])
         def config = new PackagesConfig([
                 new PackageDefinition('com.example', 'tarredtool', ['1.0.0'], [
-                        new VariantBinary('linux', 'x64', null, null, tarGz.toString())
+                        VariantBinary.fromPath('linux', 'x64', null, tarGz.toString())
                 ])
         ])
 
@@ -142,7 +142,7 @@ class PackagesPipelineTest extends Specification {
         ])
         def config = new PackagesConfig([
                 new PackageDefinition('com.example', 'singlebinarytool', ['1.0.0'], [
-                        new VariantBinary('linux', 'x64', null, null, tarGz.toString())
+                        VariantBinary.fromPath('linux', 'x64', null, tarGz.toString())
                 ], null, false, null, new PackagingSpec('.*/bin/mytool', false, [], []))
         ])
 
@@ -173,8 +173,8 @@ class PackagesPipelineTest extends Specification {
         ])
         def config = new PackagesConfig([
                 new PackageDefinition('com.example', 'filteredtool', ['1.0.0'], [
-                        new VariantBinary('linux', 'x64', null, null, linuxTarGz.toString()),
-                        new VariantBinary('windows', 'x64', null, null, windowsTarGz.toString(), null,
+                        VariantBinary.fromPath('linux', 'x64', null, linuxTarGz.toString()),
+                        VariantBinary.fromPath('windows', 'x64', null, windowsTarGz.toString(),
                                 new PackagingSpec('.*/tool\\.exe', false, [], []))
                 ], null, false, null, new PackagingSpec(null, true, ['.*/bin/.*\\.bin$'], []))
         ])
@@ -230,7 +230,7 @@ class PackagesPipelineTest extends Specification {
         }
         def config = new PackagesConfig([
                 new PackageDefinition('com.example', 'examplecli', [], [
-                        new VariantBinary('linux', 'x64', 'musl', null, null,
+                        VariantBinary.fromGithubRelease('linux', 'x64', 'musl',
                                 'v%VERSION%/examplecli-x86_64-unknown-linux-musl')
                 ], 'octo-org/example-cli', true)
         ])
@@ -265,10 +265,10 @@ class PackagesPipelineTest extends Specification {
         }
         def config = new PackagesConfig([
                 new PackageDefinition('com.example', 'brokentool', ['1.0.0'], [
-                        new VariantBinary('linux', 'x64', null, 'https://example.org/brokentool-%VERSION%-%OS%-%ARCH%.bin')
+                        VariantBinary.fromUrl('linux', 'x64', null, 'https://example.org/brokentool-%VERSION%-%OS%-%ARCH%.bin')
                 ]),
                 new PackageDefinition('com.example', 'workingtool', ['1.0.0'], [
-                        new VariantBinary('linux', 'x64', null, 'https://example.org/workingtool-%VERSION%-%OS%-%ARCH%.bin')
+                        VariantBinary.fromUrl('linux', 'x64', null, 'https://example.org/workingtool-%VERSION%-%OS%-%ARCH%.bin')
                 ]),
         ])
         def pipeline = new PackagesPipeline(stagingDir, downloadDir, null,
@@ -301,10 +301,10 @@ class PackagesPipelineTest extends Specification {
         }
         def config = new PackagesConfig([
                 new PackageDefinition('com.example', 'brokengithubtool', [], [
-                        new VariantBinary('linux', 'x64', null, null, null, 'v%VERSION%/brokengithubtool-linux')
+                        VariantBinary.fromGithubRelease('linux', 'x64', null, 'v%VERSION%/brokengithubtool-linux')
                 ], 'octo-org/does-not-matter', true),
                 new PackageDefinition('com.example', 'workingtool', ['1.0.0'], [
-                        new VariantBinary('linux', 'x64', null, 'https://example.org/workingtool-%VERSION%-%OS%-%ARCH%.bin')
+                        VariantBinary.fromUrl('linux', 'x64', null, 'https://example.org/workingtool-%VERSION%-%OS%-%ARCH%.bin')
                 ]),
         ])
         def pipeline = new PackagesPipeline(stagingDir, downloadDir, null,
@@ -335,7 +335,7 @@ class PackagesPipelineTest extends Specification {
         }
         def config = new PackagesConfig([
                 new PackageDefinition('com.example', 'rangedtool', [], [
-                        new VariantBinary('linux', 'x64', null, null, null, 'v%VERSION%/rangedtool-linux')
+                        VariantBinary.fromGithubRelease('linux', 'x64', null, 'v%VERSION%/rangedtool-linux')
                 ], 'octo-org/rangedtool', true, VersionConstraint.parse('[4,latest['))
         ])
         def pipeline = new PackagesPipeline(stagingDir, downloadDir, null,
@@ -367,10 +367,10 @@ class PackagesPipelineTest extends Specification {
         }
         def config = new PackagesConfig([
                 new PackageDefinition('com.example', 'nonsemvertool', [], [
-                        new VariantBinary('linux', 'x64', null, null, null, 'v%VERSION%/nonsemvertool-linux')
+                        VariantBinary.fromGithubRelease('linux', 'x64', null, 'v%VERSION%/nonsemvertool-linux')
                 ], 'octo-org/nonsemvertool', true, VersionConstraint.parse('[4,latest[')),
                 new PackageDefinition('com.example', 'workingtool', ['1.0.0'], [
-                        new VariantBinary('linux', 'x64', null, 'https://example.org/workingtool-%VERSION%-%OS%-%ARCH%.bin')
+                        VariantBinary.fromUrl('linux', 'x64', null, 'https://example.org/workingtool-%VERSION%-%OS%-%ARCH%.bin')
                 ]),
         ])
         def pipeline = new PackagesPipeline(stagingDir, downloadDir, null,
@@ -388,10 +388,10 @@ class PackagesPipelineTest extends Specification {
 
     def "builds every version of the same package+classifier correctly when processed in parallel"() {
         given:
-        def versions = (1..8).collect { "1.0.${it}" }
+        def versions = (1..8).collect { "1.0.${it}".toString() }
         def config = new PackagesConfig([
                 new PackageDefinition('com.example', 'paralleltool', versions, [
-                        new VariantBinary('linux', 'x64', null, 'https://example.org/paralleltool-%VERSION%-%OS%-%ARCH%.bin')
+                        VariantBinary.fromUrl('linux', 'x64', null, 'https://example.org/paralleltool-%VERSION%-%OS%-%ARCH%.bin')
                 ])
         ])
         def fakeDownloadService = new BinaryDownloadService() {
@@ -427,8 +427,8 @@ class PackagesPipelineTest extends Specification {
         def windowsBinary = Files.write(sourceDir.resolve('universaltool-windows'), 'windows'.bytes)
         def config = new PackagesConfig([
                 new PackageDefinition('com.example', 'universaltool', ['1.0.0'], [
-                        new VariantBinary('linux', 'x64', null, null, linuxBinary.toString()),
-                        new VariantBinary('windows', 'x64', null, null, windowsBinary.toString()),
+                        VariantBinary.fromPath('linux', 'x64', null, linuxBinary.toString()),
+                        VariantBinary.fromPath('windows', 'x64', null, windowsBinary.toString()),
                 ])
         ])
 
@@ -465,8 +465,8 @@ class PackagesPipelineTest extends Specification {
         def windowsBinary = Files.write(sourceDir.resolve('nouniversaltool-windows'), 'windows'.bytes)
         def config = new PackagesConfig([
                 new PackageDefinition('com.example', 'nouniversaltool', ['1.0.0'], [
-                        new VariantBinary('linux', 'x64', null, null, linuxBinary.toString()),
-                        new VariantBinary('windows', 'x64', null, null, windowsBinary.toString()),
+                        VariantBinary.fromPath('linux', 'x64', null, linuxBinary.toString()),
+                        VariantBinary.fromPath('windows', 'x64', null, windowsBinary.toString()),
                 ], null, false, null, null, false)
         ])
 
@@ -509,7 +509,7 @@ class PackagesPipelineTest extends Specification {
         def binary = Files.write(sourceDir.resolve('metaerr'), 'payload'.bytes)
         def config = new PackagesConfig([
                 new PackageDefinition('com.example', 'metaerrtool', ['1.0.0'], [
-                        new VariantBinary('linux', 'x64', null, null, binary.toString())
+                        VariantBinary.fromPath('linux', 'x64', null, binary.toString())
                 ], null, false, null, null, false)
         ])
         def failingMetadataStage = new GenerateVersionMetadata(stagingDir.resolve('version-metadata')) {

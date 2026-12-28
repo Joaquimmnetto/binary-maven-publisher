@@ -205,6 +205,32 @@ class NormalizeArchiveTest extends Specification {
         normalized.binaryPath == source
     }
 
+    def "convertToZip throws IOException on a corrupt tar.gz archive"() {
+        given:
+        def source = Files.write(tempDir.resolve("corrupt.tar.gz"), "not gzip".bytes)
+        def destination = tempDir.resolve("corrupt-gz.zip")
+
+        when:
+        new NormalizeArchive().convertToZip(source, destination)
+
+        then:
+        thrown(IOException)
+    }
+
+    def "convertToZip throws IOException on a truncated or corrupt tar.xz archive"() {
+        given:
+        byte[] badXz = [(byte) 0xFD, (byte) '7', (byte) 'z', (byte) 'X', (byte) 'Z', (byte) 0x00,
+                        (byte) 0xFF, (byte) 0xFF] as byte[]
+        def source = Files.write(tempDir.resolve("corrupt.tar.xz"), badXz)
+        def destination = tempDir.resolve("corrupt-xz.zip")
+
+        when:
+        new NormalizeArchive().convertToZip(source, destination)
+
+        then:
+        thrown(IOException)
+    }
+
     private static Path createTarGz(Path destination, Map<String, byte[]> entries) {
         new GZIPOutputStream(Files.newOutputStream(destination)).withCloseable { gzOut ->
             writeTarEntries(gzOut, entries)

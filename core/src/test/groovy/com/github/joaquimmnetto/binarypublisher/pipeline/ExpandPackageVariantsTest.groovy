@@ -11,7 +11,7 @@ class ExpandPackageVariantsTest extends Specification {
     def "skips packages with no explicit versions"() {
         given:
         def pkg = new PackageDefinition("com.example", "ruby", [],
-                [new VariantBinary("linux", "x64", null, "https://example.org/ruby-%VERSION%.tar.gz")])
+                [VariantBinary.fromUrl("linux", "x64", null, "https://example.org/ruby-%VERSION%.tar.gz")])
         def config = new PackagesConfig([pkg])
 
         when:
@@ -24,7 +24,7 @@ class ExpandPackageVariantsTest extends Specification {
     def "skips variants with neither a url nor a path"() {
         given:
         def pkg = new PackageDefinition("com.example", "examplecli", ["1.0.0"],
-                [new VariantBinary("linux", "x64", null, null)])
+                [VariantBinary.fromUrl("linux", "x64", null, null)])
         def config = new PackagesConfig([pkg])
 
         when:
@@ -37,8 +37,8 @@ class ExpandPackageVariantsTest extends Specification {
     def "expands one work item per version/variant combination that has a usable source"() {
         given:
         def pkg = new PackageDefinition("com.example", "nodejs", ["1.0.0", "2.0.0"],
-                [new VariantBinary("linux", "x64", null, "https://example.org/nodejs-%VERSION%.tar.gz"),
-                 new VariantBinary("windows", "x64", null, "https://example.org/nodejs-%VERSION%.zip")])
+                [VariantBinary.fromUrl("linux", "x64", null, "https://example.org/nodejs-%VERSION%.tar.gz"),
+                 VariantBinary.fromUrl("windows", "x64", null, "https://example.org/nodejs-%VERSION%.zip")])
         def config = new PackagesConfig([pkg])
 
         when:
@@ -54,7 +54,7 @@ class ExpandPackageVariantsTest extends Specification {
     def "includes a variant that declares a local path even though it hasn't been checked yet"() {
         given:
         def pkg = new PackageDefinition("com.example", "mytool", ["1.0.0"],
-                [new VariantBinary("linux", "x64", null, null, "/does/not/exist")])
+                [VariantBinary.fromPath("linux", "x64", null, "/does/not/exist")])
         def config = new PackagesConfig([pkg])
 
         when:
@@ -70,7 +70,7 @@ class ExpandPackageVariantsTest extends Specification {
     def "includes a github_release-only variant, stamping the package's repo and the config's token onto its work item"() {
         given:
         def pkg = new PackageDefinition("com.example", "examplecli", ["2.0.11"],
-                [new VariantBinary("linux", "x64", "musl", null, null, "v%VERSION%/examplecli-x86_64-unknown-linux-musl")],
+                [VariantBinary.fromGithubRelease("linux", "x64", "musl", "v%VERSION%/examplecli-x86_64-unknown-linux-musl")],
                 "octo-org/example-cli", false)
         def config = new PackagesConfig([pkg], "ghp_exampleToken")
 
@@ -88,7 +88,7 @@ class ExpandPackageVariantsTest extends Specification {
         given:
         def packaging = new PackagingSpec(".*/ccache")
         def pkg = new PackageDefinition("com.example", "ccache", ["4.10.2"],
-                [new VariantBinary("linux", "x64", null, "https://example.org/ccache-%VERSION%.tar.xz")],
+                [VariantBinary.fromUrl("linux", "x64", null, "https://example.org/ccache-%VERSION%.tar.xz")],
                 null, false, null, packaging)
         def config = new PackagesConfig([pkg])
 
@@ -104,8 +104,8 @@ class ExpandPackageVariantsTest extends Specification {
         def rootPackaging = new PackagingSpec(null, true, [], [])
         def variantPackaging = new PackagingSpec(".*/ccache\\.exe")
         def pkg = new PackageDefinition("com.example", "ccache", ["4.10.2"],
-                [new VariantBinary("windows", "x64", null,
-                        "https://example.org/ccache-%VERSION%-windows.zip", null, null, variantPackaging)],
+                [VariantBinary.fromUrl("windows", "x64", null,
+                        "https://example.org/ccache-%VERSION%-windows.zip", variantPackaging)],
                 null, false, null, rootPackaging)
         def config = new PackagesConfig([pkg])
 
@@ -121,7 +121,7 @@ class ExpandPackageVariantsTest extends Specification {
     def "leaves packaging null on a work item when neither the package root nor the variant declares one"() {
         given:
         def pkg = new PackageDefinition("com.example", "mytool", ["1.0.0"],
-                [new VariantBinary("linux", "x64", null, "https://example.org/mytool-%VERSION%.bin")])
+                [VariantBinary.fromUrl("linux", "x64", null, "https://example.org/mytool-%VERSION%.bin")])
         def config = new PackagesConfig([pkg])
 
         when:

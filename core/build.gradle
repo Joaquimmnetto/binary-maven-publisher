@@ -8,22 +8,63 @@ repositories {
 }
 
 dependencies {
-    implementation "org.apache.groovy:groovy:${libs.versions.groovy.all.get()}"
-    implementation "org.apache.groovy:groovy-json:${libs.versions.groovy.all.get()}"
-    implementation "org.apache.groovy:groovy-nio:${libs.versions.groovy.all.get()}"
     api 'org.apache.maven:maven-model:3.9.16'
+    implementation 'com.google.code.gson:gson:2.13.1'
     implementation 'org.apache.commons:commons-compress:1.28.0'
     implementation 'org.tukaani:xz:1.12'
     implementation 'org.semver4j:semver4j:6.0.0'
 
+    testImplementation "org.apache.groovy:groovy:${libs.versions.groovy.all.get()}"
+    testImplementation "org.apache.groovy:groovy-json:${libs.versions.groovy.all.get()}"
+    testImplementation "org.apache.groovy:groovy-nio:${libs.versions.groovy.all.get()}"
     testImplementation libs.spock.core
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(17)
+        languageVersion = JavaLanguageVersion.of(21)
     }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+}
+
+def verifyJava17Bytecode = tasks.register('verifyJava17Bytecode') {
+    def classesDir = tasks.named('compileJava', JavaCompile).flatMap { it.destinationDirectory }
+    inputs.dir(classesDir)
+    doLast {
+        def root = classesDir.get().asFile.toPath()
+        if (!java.nio.file.Files.isDirectory(root)) {
+            throw new GradleException("Compiled Java classes directory does not exist: ${root}")
+        }
+        int checked = 0
+        try (def stream = java.nio.file.Files.walk(root)) {
+            for (def path : stream.filter { it.toString().endsWith('.class') }.toList()) {
+                byte[] header = new byte[8]
+                try (def is = java.nio.file.Files.newInputStream(path)) {
+                    int read = is.readNBytes(header, 0, 8)
+                    if (read < 8) {
+                        throw new GradleException("Truncated class file: ${path}")
+                    }
+                }
+                int major = ((header[6] & 0xFF) << 8) | (header[7] & 0xFF)
+                if (major != 61) {
+                    throw new GradleException("Expected Java 17 bytecode (major 61) in ${root.relativize(path)}, found ${major}")
+                }
+                checked++
+            }
+        }
+        if (checked == 0) {
+            throw new GradleException("No compiled .class files found under ${root}")
+        }
+        logger.lifecycle("Verified ${checked} :core .class files target Java 17 bytecode (major version 61).")
+    }
+}
+
+tasks.named('check') {
+    dependsOn(verifyJava17Bytecode)
 }
 
 test {

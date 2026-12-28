@@ -8,7 +8,7 @@ class PackageDefinitionTest extends Specification {
         given:
         def constraint = VersionConstraint.parse("[4,latest[")
         def packaging = PackagingSpec.parse([single_binary_pattern: '.*/mytool'])
-        def variants = [new VariantBinary("linux", "x64", null, "https://example.org/mytool-%VERSION%.bin")]
+        def variants = [VariantBinary.fromUrl("linux", "x64", null, "https://example.org/mytool-%VERSION%.bin")]
         def original = new PackageDefinition("com.example", "mytool", ["1.0.0"], variants,
                 "octo-org/mytool", true, constraint, packaging, false)
 
