@@ -11,4 +11,4 @@ plugins {
 }
 
 rootProject.name = 'binary-maven-publiser'
-include('core', 'cli')
+include('core', 'cli', 'gradle-plugin')

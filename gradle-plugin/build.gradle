@@ -1,0 +1,85 @@
+plugins {
+    id 'java-gradle-plugin'
+    id 'groovy'
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation project(':core')
+    implementation 'com.google.code.gson:gson:2.13.1'
+    implementation 'org.apache.maven:maven-resolver-provider:3.9.16'
+    implementation 'org.apache.maven.resolver:maven-resolver-api:1.9.27'
+    implementation 'org.apache.maven.resolver:maven-resolver-util:1.9.27'
+    implementation 'org.apache.maven.resolver:maven-resolver-supplier:1.9.27'
+
+    testImplementation "org.apache.groovy:groovy:${libs.versions.groovy.all.get()}"
+    testImplementation "org.apache.groovy:groovy-json:${libs.versions.groovy.all.get()}"
+    testImplementation "org.apache.groovy:groovy-nio:${libs.versions.groovy.all.get()}"
+    testImplementation libs.spock.core
+    testImplementation "org.spockframework:spock-junit4:${libs.versions.spock.core.get()}"
+    testImplementation libs.junit
+    testImplementation 'com.netflix.nebula:nebula-test:12.13.1'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+}
+
+gradlePlugin {
+    plugins {
+        binaryPublisher {
+            id = 'com.github.joaquimmnetto.binary-publisher'
+            implementationClass = 'com.github.joaquimmnetto.binarypublisher.gradle.BinaryPublisherPlugin'
+        }
+    }
+}
+
+def verifyJava17Bytecode = tasks.register('verifyJava17Bytecode') {
+    def classesDir = tasks.named('compileJava', JavaCompile).flatMap { it.destinationDirectory }
+    inputs.dir(classesDir)
+    doLast {
+        def root = classesDir.get().asFile.toPath()
+        if (!java.nio.file.Files.isDirectory(root)) {
+            throw new GradleException("Compiled Java classes directory does not exist: ${root}")
+        }
+        int checked = 0
+        try (def stream = java.nio.file.Files.walk(root)) {
+            for (def path : stream.filter { it.toString().endsWith('.class') }.toList()) {
+                byte[] header = new byte[8]
+                try (def is = java.nio.file.Files.newInputStream(path)) {
+                    int read = is.readNBytes(header, 0, 8)
+                    if (read < 8) {
+                        throw new GradleException("Truncated class file: ${path}")
+                    }
+                }
+                int major = ((header[6] & 0xFF) << 8) | (header[7] & 0xFF)
+                if (major != 61) {
+                    throw new GradleException("Expected Java 17 bytecode (major 61) in ${root.relativize(path)}, found ${major}")
+                }
+                checked++
+            }
+        }
+        if (checked == 0) {
+            throw new GradleException("No compiled .class files found under ${root}")
+        }
+        logger.lifecycle("Verified ${checked} :gradle-plugin .class files target Java 17 bytecode (major version 61).")
+    }
+}
+
+tasks.named('check') {
+    dependsOn(verifyJava17Bytecode)
+}
+
+test {
+    useJUnitPlatform()
+}
