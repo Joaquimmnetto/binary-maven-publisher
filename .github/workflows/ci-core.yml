@@ -1,0 +1,62 @@
+name: CI - Core
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'core/**'
+      - 'settings.gradle'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - '.github/workflows/ci-core.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'core/**'
+      - 'settings.gradle'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - '.github/workflows/ci-core.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  checks: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Core Tests & Bytecode Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Run :core:check
+        run: ./gradlew :core:check --stacktrace
+
+      - name: Publish Core test results
+        uses: dorny/test-reporter@v3
+        if: success() || failure()
+        with:
+          name: Core Test Results
+          path: core/build/test-results/test/TEST-*.xml
+          reporter: java-junit
+          fail-on-error: true
+          fail-on-empty: false
